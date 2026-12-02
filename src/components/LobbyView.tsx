@@ -7,6 +7,7 @@ import {
   GameSettings,
   LobbyState,
 } from '../game/types';
+import type { TableTheme } from '../App';
 import { PublicServerInfo } from '../net/publicServer';
 import { SignalingStatus } from '../net/webrtc';
 import {
@@ -29,6 +30,7 @@ interface LobbyViewProps {
   rttMs: number | null;
   chatMessages: ChatMessage[];
   fourColorDeck: boolean;
+  tableTheme: TableTheme;
   isPublicTable: boolean;
   publicTableTitle: string;
   activeServer: PublicServerInfo;
@@ -38,6 +40,7 @@ interface LobbyViewProps {
   onSelectPublicServer: (serverId: string) => void;
   onPostInviteToServerChat: () => void;
   onToggleFourColorDeck: () => void;
+  onCycleTheme: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onToggleSeatBot: (seatIndex: number) => void;
   onSetSeatBotDifficulty: (seatIndex: number, difficulty: BotDifficulty) => void;
@@ -67,6 +70,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   connectionNote,
   chatMessages,
   fourColorDeck,
+  tableTheme,
   isPublicTable,
   publicTableTitle,
   activeServer,
@@ -76,6 +80,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onSelectPublicServer,
   onPostInviteToServerChat,
   onToggleFourColorDeck,
+  onCycleTheme,
   onUpdateSettings,
   onToggleSeatBot,
   onSetSeatBotDifficulty,
@@ -173,6 +178,21 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 ? 'Connected'
                 : `Status: ${guestStatus}`}
           </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm btn-icon-row"
+            onClick={onCycleTheme}
+            title="Switch parlor felt & card-back theme"
+          >
+            <span className={`theme-swatch swatch-${tableTheme}`} aria-hidden="true" />
+            <span>
+              {tableTheme === 'emerald'
+                ? 'Emerald'
+                : tableTheme === 'navy'
+                  ? 'Monte Carlo'
+                  : 'Obsidian'}
+            </span>
+          </button>
           <button
             type="button"
             className={`btn btn-sm btn-icon-row ${fourColorDeck ? 'btn-gold' : 'btn-ghost'}`}

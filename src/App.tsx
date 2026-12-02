@@ -10,6 +10,10 @@ import { usePublicServer } from './hooks/usePublicServer';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { buildTableListingFromLobby } from './net/publicServer';
 
+export type TableTheme = 'emerald' | 'navy' | 'obsidian';
+
+const TABLE_THEMES: TableTheme[] = ['emerald', 'navy', 'obsidian'];
+
 export const App: React.FC = () => {
   const session = useDurakSession();
   const publicServer = usePublicServer(session.localName);
@@ -23,6 +27,21 @@ export const App: React.FC = () => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem('durak_four_color_deck') === '1';
   });
+  const [tableTheme, setTableTheme] = useState<TableTheme>(() => {
+    if (typeof window === 'undefined') return 'emerald';
+    const saved = window.localStorage.getItem('durak_table_theme');
+    return saved === 'navy' || saved === 'obsidian' ? saved : 'emerald';
+  });
+
+  const cycleTableTheme = () => {
+    setTableTheme((prev) => {
+      const next = TABLE_THEMES[(TABLE_THEMES.indexOf(prev) + 1) % TABLE_THEMES.length];
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('durak_table_theme', next);
+      }
+      return next;
+    });
+  };
 
   const toggleFourColorDeck = () => {
     setFourColorDeck((prev) => {
@@ -106,7 +125,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className={`app-root ${fourColorDeck ? 'four-color-deck' : ''}`}>
+    <div className={`app-root theme-${tableTheme} ${fourColorDeck ? 'four-color-deck' : ''}`}>
       {session.toast && (
         <div className="toast-banner" role="status">
           {session.toast}
@@ -213,6 +232,7 @@ export const App: React.FC = () => {
           rttMs={session.rttMs}
           chatMessages={session.chatMessages}
           fourColorDeck={fourColorDeck}
+          tableTheme={tableTheme}
           isPublicTable={isPublicTable}
           publicTableTitle={publicTableTitle}
           activeServer={publicServer.activeServer}
@@ -222,6 +242,7 @@ export const App: React.FC = () => {
           onSelectPublicServer={publicServer.selectServer}
           onPostInviteToServerChat={handlePostInviteToServerChat}
           onToggleFourColorDeck={toggleFourColorDeck}
+          onCycleTheme={cycleTableTheme}
           onUpdateSettings={session.updateSettings}
           onToggleSeatBot={session.toggleSeatBot}
           onSetSeatBotDifficulty={session.setSeatBotDifficulty}
@@ -243,11 +264,13 @@ export const App: React.FC = () => {
           rttMs={session.rttMs}
           soundEnabled={session.soundEnabled}
           fourColorDeck={fourColorDeck}
+          tableTheme={tableTheme}
           botSpeed={session.botSpeed}
           botsPaused={session.botsPaused}
           chatMessages={session.chatMessages}
           onToggleSound={session.toggleSound}
           onToggleFourColorDeck={toggleFourColorDeck}
+          onCycleTheme={cycleTableTheme}
           onChangeBotSpeed={session.changeBotSpeed}
           onToggleBotsPaused={session.toggleBotsPaused}
           onAction={session.sendAction}

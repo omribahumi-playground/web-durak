@@ -40,6 +40,7 @@ import {
   IconTrophy,
   IconUser,
 } from './Icons';
+import type { TableTheme } from '../App';
 import { BotSpeed } from '../hooks/useDurakSession';
 import { PlayingCard, SUIT_NAMES, SuitIcon } from './PlayingCard';
 
@@ -50,11 +51,13 @@ interface GameTableProps {
   rttMs: number | null;
   soundEnabled: boolean;
   fourColorDeck: boolean;
+  tableTheme: TableTheme;
   botSpeed: BotSpeed;
   botsPaused: boolean;
   chatMessages: ChatMessage[];
   onToggleSound: () => void;
   onToggleFourColorDeck: () => void;
+  onCycleTheme: () => void;
   onChangeBotSpeed: (speed: BotSpeed) => void;
   onToggleBotsPaused: () => void;
   onAction: (action: GameAction) => void;
@@ -82,6 +85,33 @@ interface ArenaCallout {
   id: number;
   text: string;
   tone: 'gold' | 'emerald' | 'crimson';
+}
+
+interface SeatPopup {
+  id: number;
+  text: string;
+  tone: 'gold' | 'emerald' | 'crimson' | 'neutral';
+}
+
+interface FinalTrumpFlight {
+  id: number;
+  card: Card;
+  targetDir: SeatDirection;
+}
+
+interface DragSession {
+  card: Card;
+  pointerType: string;
+  startX: number;
+  startY: number;
+  currX: number;
+  currY: number;
+  isDragging: boolean;
+  hoveredTargetIdx: number | null;
+  targetCenter: { x: number; y: number } | null;
+  overArena: boolean;
+  validTargets: number[];
+  canPass: boolean;
 }
 
 function getDirectionVector(dir: SeatDirection): React.CSSProperties {
@@ -122,11 +152,13 @@ export const GameTable: React.FC<GameTableProps> = ({
   rttMs,
   soundEnabled,
   fourColorDeck,
+  tableTheme,
   botSpeed,
   botsPaused,
   chatMessages,
   onToggleSound,
   onToggleFourColorDeck,
+  onCycleTheme,
   onChangeBotSpeed,
   onToggleBotsPaused,
   onAction,
@@ -142,6 +174,8 @@ export const GameTable: React.FC<GameTableProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAllHands, setShowAllHands] = useState(true);
   const [chatInput, setChatInput] = useState('');
+  const [hoveredHandIdx, setHoveredHandIdx] = useState<number | null>(null);
+  const [dragSession, setDragSession] = useState<DragSession | null>(null);
 
   // Motion & Choreography state (boolean pulse flags — never remount containers with key!)
   const [exitingBout, setExitingBout] = useState<ExitingBoutSnapshot | null>(null);
@@ -150,7 +184,13 @@ export const GameTable: React.FC<GameTableProps> = ({
   const [isDeckPulsing, setIsDeckPulsing] = useState(false);
   const [isDiscardPulsing, setIsDiscardPulsing] = useState(false);
   const [isArenaShaking, setIsArenaShaking] = useState(false);
+  const [isTrumpRevealing, setIsTrumpRevealing] = useState(false);
+  const [finalTrumpFlight, setFinalTrumpFlight] = useState<FinalTrumpFlight | null>(null);
+  const [seatPopups, setSeatPopups] = useState<Record<number, SeatPopup>>({});
 
+  const arenaRef = useRef<HTMLElement | null>(null);
+  const pairRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const suppressClickRef = useRef(false);
   const prevGameRef = useRef<ClientGameState | null>(null);
   const prevHandIdsRef = useRef<Set<string>>(new Set());
   const attackOriginsRef = useRef<Map<string, SeatDirection>>(new Map());
@@ -161,6 +201,9 @@ export const GameTable: React.FC<GameTableProps> = ({
   const deckPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const discardPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trumpRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finalTrumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seatPopupTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
   const myIndex = game.players.findIndex((p) => p.id === game.myPlayerId);
   const isSpectator = myIndex === -1;
@@ -230,12 +273,38 @@ export const GameTable: React.FC<GameTableProps> = ({
       if (deckPulseTimerRef.current) clearTimeout(deckPulseTimerRef.current);
       if (discardPulseTimerRef.current) clearTimeout(discardPulseTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (trumpRevealTimerRef.current) clearTimeout(trumpRevealTimerRef.current);
+      if (finalTrumpTimerRef.current) clearTimeout(finalTrumpTimerRef.current);
+      seatPopupTimersRef.current.forEach((t) => clearTimeout(t));
+      seatPopupTimersRef.current.clear();
     };
   }, []);
 
   useEffect(() => {
     const prev = prevGameRef.current;
     const currentHandIds = new Set(bottomCardsRaw.map((c) => c.id));
+
+    const triggerSeatPopup = (
+      seatIdx: number,
+      text: string,
+      tone: SeatPopup['tone'],
+      durationMs = 1150,
+    ) => {
+      const existing = seatPopupTimersRef.current.get(seatIdx);
+      if (existing) clearTimeout(existing);
+      setSeatPopups((p) => ({
+        ...p,
+        [seatIdx]: { id: Date.now() + Math.random(), text, tone },
+      }));
+      const timer = setTimeout(() => {
+        setSeatPopups((p) => {
+          const next = { ...p };
+          delete next[seatIdx];
+          return next;
+        });
+      }, durationMs);
+      seatPopupTimersRef.current.set(seatIdx, timer);
+    };
 
     if (!prev || prev.id !== game.id) {
       // Fresh deal or game reset
@@ -245,6 +314,10 @@ export const GameTable: React.FC<GameTableProps> = ({
       if (deckPulseTimerRef.current) clearTimeout(deckPulseTimerRef.current);
       if (discardPulseTimerRef.current) clearTimeout(discardPulseTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (trumpRevealTimerRef.current) clearTimeout(trumpRevealTimerRef.current);
+      if (finalTrumpTimerRef.current) clearTimeout(finalTrumpTimerRef.current);
+      seatPopupTimersRef.current.forEach((t) => clearTimeout(t));
+      seatPopupTimersRef.current.clear();
 
       attackOriginsRef.current.clear();
       defenseOriginsRef.current.clear();
@@ -253,12 +326,21 @@ export const GameTable: React.FC<GameTableProps> = ({
       setIsDeckPulsing(false);
       setIsDiscardPulsing(false);
       setIsArenaShaking(false);
+      setFinalTrumpFlight(null);
+      setSeatPopups({});
+      setHoveredHandIdx(null);
+      setDragSession(null);
+
+      // Opening shuffle & trump reveal ceremony
+      soundEngine.play('shuffle');
+      setIsTrumpRevealing(true);
+      trumpRevealTimerRef.current = setTimeout(() => setIsTrumpRevealing(false), 680);
 
       if (currentHandIds.size > 0) {
         setNewHandCardIds(new Set(currentHandIds));
         newCardsTimerRef.current = setTimeout(() => {
           setNewHandCardIds(new Set());
-        }, 700);
+        }, 820);
       } else {
         setNewHandCardIds(new Set());
       }
@@ -290,6 +372,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     };
 
     let trumpPlayed = false;
+    let newDefensePlaced = false;
 
     // Detect new attack / throw-in / pass-attack cards
     if (game.table.length > prev.table.length) {
@@ -313,6 +396,7 @@ export const GameTable: React.FC<GameTableProps> = ({
 
       if (prev.table.length > 0 && prev.defenderIndex !== game.defenderIndex) {
         showCallout('ATTACK PASSED!', 'gold', 1200);
+        triggerSeatPopup(prev.defenderIndex, 'PASSED ATTACK', 'gold');
       }
     }
 
@@ -322,6 +406,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       const prevDef = prev.table[i]?.defense;
       if (currDef && !prevDef) {
         defenseOriginsRef.current.set(currDef.id, getDirForPlayer(prev.defenderIndex));
+        newDefensePlaced = true;
         if (currDef.suit === game.trumpSuit) trumpPlayed = true;
       }
     }
@@ -331,6 +416,25 @@ export const GameTable: React.FC<GameTableProps> = ({
       setIsArenaShaking(false);
       requestAnimationFrame(() => setIsArenaShaking(true));
       shakeTimerRef.current = setTimeout(() => setIsArenaShaking(false), 320);
+      soundEngine.haptic([12, 20, 12]);
+    } else if (newDefensePlaced) {
+      soundEngine.play('clash');
+    }
+
+    // Detect newly passed players & players finishing out
+    for (let i = 0; i < game.players.length; i++) {
+      const currP = game.players[i];
+      const prevP = prev.players[i];
+      if (!currP || !prevP) continue;
+
+      if (!prevP.isOut && currP.isOut && currP.finishOrder) {
+        triggerSeatPopup(i, `SAFE #${currP.finishOrder}!`, 'emerald', 1500);
+      } else if (
+        !prev.passedPlayerIds.includes(currP.id) &&
+        game.passedPlayerIds.includes(currP.id)
+      ) {
+        triggerSeatPopup(i, 'PASSED', 'neutral', 950);
+      }
     }
 
     // Detect bout resolution (table cleared)
@@ -340,6 +444,10 @@ export const GameTable: React.FC<GameTableProps> = ({
       const targetDir: SeatDirection =
         outcome === 'discard' ? 'right' : getDirForPlayer(prev.defenderIndex);
       const prevDefenderName = prev.players[prev.defenderIndex]?.name ?? 'Defender';
+      const tableCardTotal = prev.table.reduce(
+        (acc, p) => acc + 1 + (p.defense ? 1 : 0),
+        0,
+      );
 
       if (exitingTimerRef.current) clearTimeout(exitingTimerRef.current);
       setExitingBout({
@@ -361,6 +469,8 @@ export const GameTable: React.FC<GameTableProps> = ({
         showCallout('DEFENDED · BITO', 'emerald', 1200);
       } else {
         showCallout(`${prevDefenderName.toUpperCase()} TAKES`, 'crimson', 1200);
+        triggerSeatPopup(prev.defenderIndex, `+${tableCardTotal} CARDS`, 'crimson', 1250);
+        soundEngine.haptic([14, 24, 14]);
       }
 
       attackOriginsRef.current.clear();
@@ -372,6 +482,42 @@ export const GameTable: React.FC<GameTableProps> = ({
       setIsDeckPulsing(false);
       requestAnimationFrame(() => setIsDeckPulsing(true));
       deckPulseTimerRef.current = setTimeout(() => setIsDeckPulsing(false), 400);
+
+      // Final Trump pickup & Endgame callout
+      if (prev.deckCount > 0 && game.deckCount === 0) {
+        let drawerIdx = prev.defenderIndex;
+        const defenderTook =
+          prev.table.length > 0 &&
+          game.table.length === 0 &&
+          game.discardCount === prev.discardCount;
+        // Defender draws last unless defender took and had >=6 cards already or is out
+        if (
+          defenderTook ||
+          game.players[drawerIdx]?.isOut ||
+          (game.players[drawerIdx]?.cardCount ?? 0) === 0
+        ) {
+          for (let offset = game.players.length - 1; offset >= 0; offset--) {
+            const idx = (prev.attackerIndex + offset) % game.players.length;
+            const prevCount = prev.players[idx]?.cardCount ?? 0;
+            const currCount = game.players[idx]?.cardCount ?? 0;
+            if (currCount > prevCount && !(defenderTook && idx === prev.defenderIndex)) {
+              drawerIdx = idx;
+              break;
+            }
+          }
+        }
+
+        if (finalTrumpTimerRef.current) clearTimeout(finalTrumpTimerRef.current);
+        setFinalTrumpFlight({
+          id: Date.now(),
+          card: prev.trumpCard,
+          targetDir: getDirForPlayer(drawerIdx),
+        });
+        finalTrumpTimerRef.current = setTimeout(() => setFinalTrumpFlight(null), 750);
+        triggerSeatPopup(drawerIdx, 'DREW TRUMP ★', 'gold', 1500);
+        showCallout('DECK EMPTY · ENDGAME', 'gold', 1500);
+        soundEngine.play('endgame');
+      }
     }
 
     // Detect newly drawn cards entering player's hand
@@ -386,7 +532,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       setNewHandCardIds(addedIds);
       newCardsTimerRef.current = setTimeout(() => {
         setNewHandCardIds(new Set());
-      }, 700);
+      }, 820);
     }
 
     prevGameRef.current = game;
@@ -446,11 +592,16 @@ export const GameTable: React.FC<GameTableProps> = ({
   }, [game.subPhase, game.table, game.trumpSuit, isDefender, selectedCard, undefendedIndices]);
 
   const handleCardClick = (card: Card) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (!isCardPlayable(card) || myIndex === -1) return;
 
     // Attack / throw-in: single click plays immediately!
     if (!isDefender) {
       setSelectedCardId(null);
+      soundEngine.haptic(8);
       onAction({ type: 'attack', playerId: game.myPlayerId, cardId: card.id });
       return;
     }
@@ -469,6 +620,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     // If card can ONLY pass (cannot beat any attack), pass immediately!
     if (canPass && beatTargets.length === 0) {
       setSelectedCardId(null);
+      soundEngine.haptic(10);
       onAction({ type: 'pass_attack', playerId: game.myPlayerId, cardId: card.id });
       return;
     }
@@ -476,6 +628,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     // If card can beat exactly 1 target and cannot also pass, defend immediately!
     if (!canPass && beatTargets.length === 1) {
       setSelectedCardId(null);
+      soundEngine.haptic(10);
       onAction({
         type: 'defend',
         playerId: game.myPlayerId,
@@ -487,8 +640,183 @@ export const GameTable: React.FC<GameTableProps> = ({
 
     // Otherwise select the card so player picks which attack card to beat or clicks Pass Attack
     soundEngine.play('select');
+    soundEngine.haptic(5);
     setSelectedCardId((prev) => (prev === card.id ? null : card.id));
   };
+
+  const handleHandCardPointerDown = (
+    card: Card,
+    e: React.PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (isSpectator || !isCardPlayable(card) || myIndex === -1) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const validTargets = isDefender
+      ? undefendedIndices.filter((idx) =>
+          canBeat(game.table[idx].attack, card, game.trumpSuit),
+        )
+      : [];
+    const canPass = isDefender
+      ? canPassAttackCard(
+          engineAdapter,
+          myIndex,
+          card,
+          (idx) => game.players[idx].cardCount,
+        )
+      : false;
+
+    setDragSession({
+      card,
+      pointerType: e.pointerType,
+      startX: e.clientX,
+      startY: e.clientY,
+      currX: e.clientX,
+      currY: e.clientY,
+      isDragging: false,
+      hoveredTargetIdx: null,
+      targetCenter: null,
+      overArena: false,
+      validTargets,
+      canPass,
+    });
+  };
+
+  const isDragActive = Boolean(dragSession);
+  useEffect(() => {
+    if (!isDragActive) return;
+
+    const handleMove = (e: PointerEvent) => {
+      setDragSession((prev) => {
+        if (!prev) return null;
+        const dx = e.clientX - prev.startX;
+        const dy = e.clientY - prev.startY;
+        const dist = Math.hypot(dx, dy);
+
+        // On touch, allow horizontal hand swiping without triggering drag-to-play
+        if (!prev.isDragging && prev.pointerType === 'touch') {
+          if (Math.abs(dx) > 14 && -dy < 14) {
+            return null;
+          }
+          if (-dy < 22 || Math.abs(dy) <= Math.abs(dx) * 1.1) {
+            return { ...prev, currX: e.clientX, currY: e.clientY };
+          }
+        } else if (!prev.isDragging && dist < 9) {
+          return { ...prev, currX: e.clientX, currY: e.clientY };
+        }
+
+        if (!prev.isDragging) {
+          setHoveredHandIdx(null);
+        }
+
+        let overArena = false;
+        const arenaRect = arenaRef.current?.getBoundingClientRect();
+        if (
+          arenaRect &&
+          e.clientX >= arenaRect.left &&
+          e.clientX <= arenaRect.right &&
+          e.clientY >= arenaRect.top &&
+          e.clientY <= arenaRect.bottom
+        ) {
+          overArena = true;
+        }
+
+        let hoveredTargetIdx: number | null = null;
+        let targetCenter: { x: number; y: number } | null = null;
+        if (prev.validTargets.length > 0) {
+          for (const idx of prev.validTargets) {
+            const el = pairRefs.current.get(idx);
+            if (!el) continue;
+            const r = el.getBoundingClientRect();
+            const pad = 12;
+            if (
+              e.clientX >= r.left - pad &&
+              e.clientX <= r.right + pad &&
+              e.clientY >= r.top - pad &&
+              e.clientY <= r.bottom + pad
+            ) {
+              hoveredTargetIdx = idx;
+              targetCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+              break;
+            }
+          }
+        }
+
+        return {
+          ...prev,
+          currX: e.clientX,
+          currY: e.clientY,
+          isDragging: true,
+          hoveredTargetIdx,
+          targetCenter,
+          overArena,
+        };
+      });
+    };
+
+    const handleUp = () => {
+      setDragSession((prev) => {
+        if (!prev) return null;
+        if (prev.isDragging) {
+          suppressClickRef.current = true;
+          requestAnimationFrame(() => {
+            suppressClickRef.current = false;
+          });
+
+          if (!isDefender) {
+            if (prev.overArena || prev.currY < prev.startY - 72) {
+              setSelectedCardId(null);
+              soundEngine.haptic(10);
+              onAction({
+                type: 'attack',
+                playerId: game.myPlayerId,
+                cardId: prev.card.id,
+              });
+            }
+          } else {
+            if (prev.hoveredTargetIdx !== null) {
+              setSelectedCardId(null);
+              soundEngine.haptic(12);
+              onAction({
+                type: 'defend',
+                playerId: game.myPlayerId,
+                cardId: prev.card.id,
+                targetIndex: prev.hoveredTargetIdx,
+              });
+            } else if (prev.overArena || prev.currY < prev.startY - 82) {
+              if (prev.canPass && prev.validTargets.length === 0) {
+                setSelectedCardId(null);
+                soundEngine.haptic(10);
+                onAction({
+                  type: 'pass_attack',
+                  playerId: game.myPlayerId,
+                  cardId: prev.card.id,
+                });
+              } else if (!prev.canPass && prev.validTargets.length === 1) {
+                setSelectedCardId(null);
+                soundEngine.haptic(12);
+                onAction({
+                  type: 'defend',
+                  playerId: game.myPlayerId,
+                  cardId: prev.card.id,
+                  targetIndex: prev.validTargets[0],
+                });
+              }
+            }
+          }
+        }
+        return null;
+      });
+    };
+
+    window.addEventListener('pointermove', handleMove, { passive: true });
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  }, [game.myPlayerId, isDefender, isDragActive, onAction]);
 
   const handleTableAttackClick = (pairIndex: number) => {
     if (!isDefender || game.subPhase !== 'battle') return;
@@ -616,6 +944,19 @@ export const GameTable: React.FC<GameTableProps> = ({
 
   const maxAttacks = getMaxTableAttacks(game);
   const durakPlayer = game.players.find((p) => p.id === game.durakId);
+  const moodClass =
+    game.subPhase === 'taking'
+      ? 'mood-taking'
+      : game.subPhase === 'battle' && undefendedIndices.length > 0
+        ? 'mood-def'
+        : 'mood-atk';
+  const themeLabel =
+    tableTheme === 'emerald'
+      ? 'Emerald'
+      : tableTheme === 'navy'
+        ? 'Monte Carlo'
+        : 'Obsidian';
+  const isMyActiveTurn = !isSpectator && activeTurnIndices.has(bottomIndex);
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -625,7 +966,11 @@ export const GameTable: React.FC<GameTableProps> = ({
   };
 
   return (
-    <div className="table-shell">
+    <div
+      className={`table-shell ${moodClass} ${
+        game.deckCount === 0 && game.phase === 'playing' ? 'table-endgame' : ''
+      }`}
+    >
       <div className="table-atmosphere" aria-hidden="true">
         <span className="dust-mote mote-1" />
         <span className="dust-mote mote-2" />
@@ -656,6 +1001,15 @@ export const GameTable: React.FC<GameTableProps> = ({
           {role === 'guest' && rttMs !== null && (
             <span className="hud-chip hud-rtc hud-desktop-only">Online</span>
           )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs btn-icon-row hud-desktop-only"
+            onClick={onCycleTheme}
+            title="Switch parlor felt & card-back theme"
+          >
+            <span className={`theme-swatch swatch-${tableTheme}`} aria-hidden="true" />
+            <span>{themeLabel}</span>
+          </button>
           <button
             type="button"
             className={`btn btn-xs btn-icon-row hud-desktop-only ${fourColorDeck ? 'btn-gold' : 'btn-ghost'}`}
@@ -735,6 +1089,14 @@ export const GameTable: React.FC<GameTableProps> = ({
             <div className="mobile-menu-grid">
               <button
                 type="button"
+                className="btn btn-secondary btn-sm btn-icon-row"
+                onClick={onCycleTheme}
+              >
+                <span className={`theme-swatch swatch-${tableTheme}`} aria-hidden="true" />
+                <span>Theme: {themeLabel}</span>
+              </button>
+              <button
+                type="button"
                 className={`btn btn-sm btn-icon-row ${fourColorDeck ? 'btn-gold' : 'btn-secondary'}`}
                 onClick={onToggleFourColorDeck}
               >
@@ -796,8 +1158,18 @@ export const GameTable: React.FC<GameTableProps> = ({
                   ? 'seat-acting-def'
                   : 'seat-acting-atk'
                 : '';
+              const popup = seatPopups[seatIdx];
               return (
                 <div key={`m-${player.id}`} className={`mobile-opp-pill ${activeCls}`}>
+                  {popup && (
+                    <span
+                      key={popup.id}
+                      className={`seat-popup seat-popup-mobile popup-${popup.tone}`}
+                      role="status"
+                    >
+                      {popup.text}
+                    </span>
+                  )}
                   <div className="mobile-opp-line">
                     <span className="seat-type-icon">
                       {player.type === 'bot' ? <IconBot size={13} /> : <IconUser size={13} />}
@@ -866,11 +1238,21 @@ export const GameTable: React.FC<GameTableProps> = ({
               : 'seat-acting-atk'
             : '';
           const fanCount = Math.min(player.cardCount, 9);
+          const popup = seatPopups[seatIdx];
           return (
             <div
               key={player.id}
               className={`opponent-seat opponent-${position} ${activeCls}`}
             >
+              {popup && (
+                <span
+                  key={popup.id}
+                  className={`seat-popup popup-${popup.tone}`}
+                  role="status"
+                >
+                  {popup.text}
+                </span>
+              )}
               <div className="opponent-header">
                 <span className="opponent-icon">
                   {player.type === 'bot' ? <IconBot size={15} /> : <IconUser size={15} />}
@@ -935,13 +1317,26 @@ export const GameTable: React.FC<GameTableProps> = ({
         <aside className="deck-zone">
           <div className="zone-caption">Draw Pile</div>
           <div className={`talon-wrap ${isDeckPulsing ? 'talon-pulse' : ''}`}>
+            {finalTrumpFlight && (
+              <div
+                key={finalTrumpFlight.id}
+                className={`final-trump-flight fly-to-${finalTrumpFlight.targetDir}`}
+                aria-hidden="true"
+              >
+                <PlayingCard
+                  card={finalTrumpFlight.card}
+                  isTrump
+                  size="sm"
+                />
+              </div>
+            )}
             {game.deckCount > 0 ? (
               <>
                 <PlayingCard
                   card={game.trumpCard}
                   isTrump
                   size="sm"
-                  className="trump-peek-card"
+                  className={`trump-peek-card ${isTrumpRevealing ? 'trump-reveal-in' : ''}`}
                   title={`Trump card: ${game.trumpCard.rank} of ${game.trumpSuit}`}
                 />
                 {game.deckCount > 1 && (
@@ -1010,13 +1405,19 @@ export const GameTable: React.FC<GameTableProps> = ({
 
         {/* Center Table Pairs */}
         <section
-          className={`battle-arena ${isArenaShaking ? 'arena-trump-impact' : ''}`}
+          ref={arenaRef}
+          className={`battle-arena ${isArenaShaking ? 'arena-trump-impact' : ''} ${
+            dragSession?.isDragging && dragSession.overArena ? 'arena-drop-ready' : ''
+          }`}
           aria-label="Battle table"
         >
           <span className="arena-corner arena-corner-tl" aria-hidden="true" />
           <span className="arena-corner arena-corner-tr" aria-hidden="true" />
           <span className="arena-corner arena-corner-bl" aria-hidden="true" />
           <span className="arena-corner arena-corner-br" aria-hidden="true" />
+          <div className={`arena-watermark hud-suit-${game.trumpSuit}`} aria-hidden="true">
+            <SuitIcon suit={game.trumpSuit} className="arena-watermark-svg" />
+          </div>
 
           {callout && (
             <div key={callout.id} className={`arena-callout callout-${callout.tone}`} role="status">
@@ -1064,7 +1465,18 @@ export const GameTable: React.FC<GameTableProps> = ({
             ) : (
               <div className="table-pairs" data-pairs={game.table.length}>
                 {game.table.map((pair, idx) => {
-                  const isTargetable = validTargetsForSelected.has(idx);
+                  const isDraggingDefense = Boolean(
+                    dragSession?.isDragging && isDefender && dragSession.validTargets.length > 0,
+                  );
+                  const isValidDragTarget =
+                    isDraggingDefense && dragSession!.validTargets.includes(idx);
+                  const isTargetable = validTargetsForSelected.has(idx) || isValidDragTarget;
+                  const isPairDimmed =
+                    (isDraggingDefense && !isValidDragTarget) ||
+                    (selectedCard !== null &&
+                      isDefender &&
+                      validTargetsForSelected.size > 0 &&
+                      !validTargetsForSelected.has(idx));
                   const attackDir =
                     attackOriginsRef.current.get(pair.attack.id) ??
                     getSeatDirection(game.attackerIndex);
@@ -1078,7 +1490,13 @@ export const GameTable: React.FC<GameTableProps> = ({
                   return (
                     <div
                       key={`${pair.attack.id}-${idx}`}
-                      className="table-pair"
+                      ref={(el) => {
+                        if (el) pairRefs.current.set(idx, el);
+                        else pairRefs.current.delete(idx);
+                      }}
+                      className={`table-pair ${
+                        dragSession?.hoveredTargetIdx === idx ? 'pair-snap-target' : ''
+                      }`}
                       style={getDirectionVector(attackDir)}
                     >
                       <span
@@ -1089,8 +1507,13 @@ export const GameTable: React.FC<GameTableProps> = ({
                         card={pair.attack}
                         isTrump={attackIsTrump}
                         highlightTarget={isTargetable}
+                        isDimmed={isPairDimmed}
                         size="md"
-                        onClick={isTargetable ? () => handleTableAttackClick(idx) : undefined}
+                        onClick={
+                          validTargetsForSelected.has(idx)
+                            ? () => handleTableAttackClick(idx)
+                            : undefined
+                        }
                       />
                       {pair.defense && defenseDir && (
                         <div
@@ -1101,6 +1524,17 @@ export const GameTable: React.FC<GameTableProps> = ({
                             className={`card-impact-ring ${defenseIsTrump ? 'impact-trump' : ''}`}
                             aria-hidden="true"
                           />
+                          <span
+                            className={`clash-sparks ${defenseIsTrump ? 'clash-trump' : ''}`}
+                            aria-hidden="true"
+                          >
+                            <i />
+                            <i />
+                            <i />
+                            <i />
+                            <i />
+                            <i />
+                          </span>
                           <PlayingCard
                             card={pair.defense}
                             isTrump={defenseIsTrump}
@@ -1133,6 +1567,15 @@ export const GameTable: React.FC<GameTableProps> = ({
               : ''
           }`}
         >
+          {seatPopups[bottomIndex] && (
+            <span
+              key={seatPopups[bottomIndex].id}
+              className={`seat-popup seat-popup-dock popup-${seatPopups[bottomIndex].tone}`}
+              role="status"
+            >
+              {seatPopups[bottomIndex].text}
+            </span>
+          )}
           <div className="prompt-strip">
             <div className="prompt-text">{getTurnPrompt()}</div>
             <div className="action-buttons">
@@ -1309,6 +1752,17 @@ export const GameTable: React.FC<GameTableProps> = ({
                 const normDist = mid > 0 ? Math.abs(offset) / mid : 0;
                 const fanY = Math.round(normDist * normDist * 13);
                 const isNew = newHandCardIds.has(card.id);
+                const isCardDragging = Boolean(
+                  dragSession?.isDragging && dragSession.card.id === card.id,
+                );
+                let neighborShiftPx = 0;
+                if (hoveredHandIdx !== null && !dragSession?.isDragging) {
+                  const d = idx - hoveredHandIdx;
+                  if (d === -1) neighborShiftPx = -12;
+                  else if (d === 1) neighborShiftPx = 12;
+                  else if (d === -2) neighborShiftPx = -4;
+                  else if (d === 2) neighborShiftPx = 4;
+                }
 
                 return (
                   <PlayingCard
@@ -1318,9 +1772,12 @@ export const GameTable: React.FC<GameTableProps> = ({
                     selected={!isSpectator && selectedCardId === card.id}
                     playable={playable}
                     disabled={!isSpectator && !playable}
+                    isDragging={isCardDragging}
+                    isDimmed={isMyActiveTurn && !playable}
+                    neighborShiftPx={neighborShiftPx}
                     interactiveTilt={!isSpectator}
                     isNew={isNew}
-                    dealDelayMs={isNew ? Math.min(idx * 55, 360) : undefined}
+                    dealDelayMs={isNew ? Math.min(idx * 65, 390) : undefined}
                     fanStyle={
                       {
                         '--fan-angle': `${fanAngle.toFixed(2)}deg`,
@@ -1330,6 +1787,24 @@ export const GameTable: React.FC<GameTableProps> = ({
                     size="lg"
                     className="hand-card"
                     onClick={isSpectator ? undefined : () => handleCardClick(card)}
+                    onPointerDown={
+                      playable ? (e) => handleHandCardPointerDown(card, e) : undefined
+                    }
+                    onPointerEnter={
+                      !isSpectator
+                        ? (e) => {
+                            if (e.pointerType !== 'touch') {
+                              setHoveredHandIdx(idx);
+                              if (playable) soundEngine.play('hover');
+                            }
+                          }
+                        : undefined
+                    }
+                    onPointerLeave={
+                      !isSpectator
+                        ? () => setHoveredHandIdx((prev) => (prev === idx ? null : prev))
+                        : undefined
+                    }
                   />
                 );
               })
@@ -1337,6 +1812,69 @@ export const GameTable: React.FC<GameTableProps> = ({
           </div>
         </section>
       </main>
+
+      {/* Drag-to-Play Ghost Card & SVG Bezier Targeting Arrow */}
+      {dragSession?.isDragging && (() => {
+        const showTargetingArrow = isDefender && dragSession.validTargets.length > 0;
+        if (showTargetingArrow) {
+          const sx = dragSession.startX;
+          const sy = dragSession.startY;
+          const ex = dragSession.targetCenter ? dragSession.targetCenter.x : dragSession.currX;
+          const ey = dragSession.targetCenter ? dragSession.targetCenter.y : dragSession.currY;
+          const cx = (sx + ex) / 2;
+          const cy = Math.min(sy, ey) - Math.min(120, Math.abs(ex - sx) * 0.25 + 64);
+          const snapped = dragSession.hoveredTargetIdx !== null;
+          return (
+            <svg className="targeting-arc-overlay" aria-hidden="true">
+              <defs>
+                <marker
+                  id="durak-arrow-head"
+                  markerWidth="10"
+                  markerHeight="10"
+                  refX="7"
+                  refY="5"
+                  orient="auto"
+                >
+                  <path
+                    d="M1 1.5 L8.5 5 L1 8.5 Z"
+                    fill={snapped ? '#3be095' : '#f6d886'}
+                  />
+                </marker>
+              </defs>
+              <path
+                d={`M ${sx} ${sy} Q ${cx} ${cy} ${ex} ${ey}`}
+                className={`targeting-arc-path ${snapped ? 'arc-snapped' : ''}`}
+                markerEnd="url(#durak-arrow-head)"
+              />
+              <circle
+                cx={ex}
+                cy={ey}
+                r={snapped ? 18 : 11}
+                className={`targeting-reticle ${snapped ? 'reticle-snapped' : ''}`}
+              />
+            </svg>
+          );
+        }
+
+        const velRot = Math.max(-14, Math.min(14, (dragSession.currX - dragSession.startX) * 0.08));
+        return (
+          <div
+            className="drag-card-ghost"
+            style={{
+              left: dragSession.currX,
+              top: dragSession.currY,
+              transform: `translate(-50%, -62%) rotate(${velRot.toFixed(1)}deg) scale(1.08)`,
+            }}
+            aria-hidden="true"
+          >
+            <PlayingCard
+              card={dragSession.card}
+              isTrump={dragSession.card.suit === game.trumpSuit}
+              size="lg"
+            />
+          </div>
+        );
+      })()}
 
       {/* Collapsible Chat Drawer */}
       {chatOpen && (

@@ -1,10 +1,19 @@
 import { SoundEvent } from '../net/protocol';
 
-export type ExtendedSoundEvent = SoundEvent | 'select' | 'deal' | 'trump';
+export type ExtendedSoundEvent =
+  | SoundEvent
+  | 'select'
+  | 'deal'
+  | 'trump'
+  | 'shuffle'
+  | 'hover'
+  | 'clash'
+  | 'endgame';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private lastHoverAt = 0;
   public enabled = true;
 
   private getCtx(): AudioContext | null {
@@ -30,6 +39,17 @@ class SoundEngine {
       this.noiseBuffer = buffer;
     }
     return this.ctx;
+  }
+
+  public haptic(pattern: number | number[]): void {
+    if (!this.enabled || typeof navigator === 'undefined') return;
+    try {
+      if (typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // Ignore unsupported environments
+    }
   }
 
   private noiseBurst(
@@ -126,12 +146,27 @@ class SoundEngine {
     const now = ctx.currentTime;
 
     switch (event) {
+      case 'hover': {
+        const ms = performance.now();
+        if (ms - this.lastHoverAt < 75) return;
+        this.lastHoverAt = ms;
+        this.noiseBurst(ctx, now, 0.018, 3400, 2.2, 0.018, 'bandpass');
+        break;
+      }
       case 'select': {
         this.noiseBurst(ctx, now, 0.024, 2800, 1.8, 0.035, 'bandpass');
         break;
       }
       case 'deal': {
         this.noiseBurst(ctx, now, 0.032, 3000, 1.1, 0.05, 'highpass');
+        break;
+      }
+      case 'shuffle': {
+        for (let i = 0; i < 7; i++) {
+          const t = now + i * 0.034;
+          this.noiseBurst(ctx, t, 0.024, 2100 + i * 160, 1.6, 0.055, 'bandpass');
+        }
+        this.feltThump(ctx, now + 0.25, 145, 62, 0.07, 0.09);
         break;
       }
       case 'play': {
@@ -144,6 +179,11 @@ class SoundEngine {
         this.noiseBurst(ctx, now, 0.05, 2100, 1.3, 0.14, 'bandpass');
         this.chime(ctx, now + 0.012, 587.33, 0.26, 0.055, 'sine');
         this.chime(ctx, now + 0.028, 880, 0.26, 0.04, 'sine');
+        break;
+      }
+      case 'clash': {
+        this.noiseBurst(ctx, now, 0.035, 3200, 1.8, 0.09, 'bandpass');
+        this.chime(ctx, now + 0.01, 783.99, 0.16, 0.045, 'sine', 1046.5);
         break;
       }
       case 'defend': {
@@ -170,6 +210,12 @@ class SoundEngine {
       case 'pass': {
         this.feltThump(ctx, now, 175, 82, 0.045, 0.12);
         this.feltThump(ctx, now + 0.075, 155, 76, 0.045, 0.11);
+        break;
+      }
+      case 'endgame': {
+        this.chime(ctx, now, 196.0, 0.55, 0.06, 'triangle');
+        this.chime(ctx, now + 0.06, 293.66, 0.55, 0.055, 'sine');
+        this.chime(ctx, now + 0.12, 392.0, 0.6, 0.045, 'sine');
         break;
       }
       case 'win': {

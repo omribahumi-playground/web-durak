@@ -83,6 +83,9 @@ interface PlayingCardProps {
   playable?: boolean;
   highlightTarget?: boolean;
   disabled?: boolean;
+  isDragging?: boolean;
+  isDimmed?: boolean;
+  neighborShiftPx?: number;
   size?: 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
   style?: React.CSSProperties;
@@ -91,6 +94,9 @@ interface PlayingCardProps {
   dealDelayMs?: number;
   isNew?: boolean;
   onClick?: () => void;
+  onPointerDown?: React.PointerEventHandler<HTMLButtonElement>;
+  onPointerEnter?: React.PointerEventHandler<HTMLButtonElement>;
+  onPointerLeave?: React.PointerEventHandler<HTMLButtonElement>;
   title?: string;
 }
 
@@ -175,7 +181,7 @@ const PIP_LAYOUTS: Partial<Record<Rank, PipCoord[]>> = {
   ],
 };
 
-const CardBackArtwork: React.FC = () => (
+export const CardBackArtwork: React.FC = () => (
   <div className="card-back-pattern">
     <svg
       className="card-back-crest"
@@ -183,7 +189,6 @@ const CardBackArtwork: React.FC = () => (
       fill="none"
       aria-hidden="true"
     >
-      {/* Outer & inner engraved brass frames */}
       <rect
         x="2.5"
         y="2.5"
@@ -203,13 +208,11 @@ const CardBackArtwork: React.FC = () => (
         strokeWidth="0.65"
         strokeDasharray="2 1.5"
       />
-      {/* Corner filigree arcs */}
       <path
         d="M5.5 13 A7.5 7.5 0 0 0 13 5.5 M47 5.5 A7.5 7.5 0 0 0 54.5 13 M5.5 75 A7.5 7.5 0 0 1 13 82.5 M47 82.5 A7.5 7.5 0 0 1 54.5 75"
         stroke="rgba(246, 216, 134, 0.75)"
         strokeWidth="0.95"
       />
-      {/* Symmetrical diamond lattice */}
       <polygon
         points="30,10 50,44 30,78 10,44"
         fill="rgba(224, 185, 99, 0.06)"
@@ -226,15 +229,13 @@ const CardBackArtwork: React.FC = () => (
         stroke="rgba(246, 216, 134, 0.2)"
         strokeWidth="0.65"
       />
-      {/* Top & bottom crown diamonds */}
       <polygon points="30,19 33,24 30,29 27,24" fill="rgba(246, 216, 134, 0.65)" />
       <polygon points="30,59 33,64 30,69 27,64" fill="rgba(246, 216, 134, 0.65)" />
-      {/* Central 8-point imperial compass rose */}
       <circle
         cx="30"
         cy="44"
         r="9.5"
-        fill="rgba(68, 11, 20, 0.92)"
+        fill="rgba(24, 10, 14, 0.72)"
         stroke="rgba(246, 216, 134, 0.85)"
         strokeWidth="1"
       />
@@ -253,129 +254,187 @@ const CardBackArtwork: React.FC = () => (
         d="M24.2 38.2 L29 43 L35.8 38.2 L31 44 L35.8 49.8 L30 45 L24.2 49.8 L29 44 Z"
         fill="rgba(246, 216, 134, 0.45)"
       />
-      <circle cx="30" cy="44" r="1.8" fill="#550f18" stroke="rgba(246, 216, 134, 0.95)" strokeWidth="0.7" />
+      <circle
+        cx="30"
+        cy="44"
+        r="1.8"
+        fill="rgba(24, 10, 14, 0.9)"
+        stroke="rgba(246, 216, 134, 0.95)"
+        strokeWidth="0.7"
+      />
     </svg>
   </div>
 );
 
-const CourtIcon: React.FC<{ rank: 11 | 12 | 13 }> = ({ rank }) => {
+/**
+ * Symmetrical double-ended royal court portrait (King, Queen, Jack),
+ * mirrored top-to-bottom like classic European/Russian playing cards.
+ */
+const CourtPortrait: React.FC<{ rank: 11 | 12 | 13 }> = ({ rank }) => {
   const gradId = React.useId();
-  if (rank === 13) {
+
+  const renderHalf = () => {
+    if (rank === 13) {
+      return (
+        <g>
+          {/* Radiant imperial halo */}
+          <path
+            d="M32 6 V11 M21 8.5 L24 12.5 M43 8.5 L40 12.5 M14 14 L18 16.5 M50 14 L46 16.5"
+            stroke="#f6d886"
+            strokeWidth="1"
+            strokeLinecap="round"
+            opacity="0.6"
+          />
+          {/* Sovereign 5-point crown */}
+          <path
+            d="M16 32 L13 17 L22 22.5 L32 12 L42 22.5 L51 17 L48 32 Z"
+            fill={`url(#${gradId})`}
+            stroke="#4d3206"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="32" cy="10.8" r="2.1" fill="#fff4c8" stroke="#4d3206" strokeWidth="0.9" />
+          <circle cx="13" cy="15.8" r="1.5" fill="#fff4c8" stroke="#4d3206" strokeWidth="0.8" />
+          <circle cx="51" cy="15.8" r="1.5" fill="#fff4c8" stroke="#4d3206" strokeWidth="0.8" />
+          <polygon points="32,20 34.8,24 32,28 29.2,24" fill="currentColor" />
+          {/* Royal collar & Tsar mantle shoulders */}
+          <path
+            d="M14 52 C14 40, 21 35, 32 35 C43 35, 50 40, 50 52 Z"
+            fill="currentColor"
+            opacity="0.82"
+            stroke="#f6d886"
+            strokeWidth="1.1"
+          />
+          <path
+            d="M20 36 L32 45 L44 36"
+            fill="none"
+            stroke="#fff0be"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <rect x="17" y="32" width="30" height="3.2" rx="1.2" fill="#f6d886" stroke="#4d3206" strokeWidth="0.8" />
+        </g>
+      );
+    }
+
+    if (rank === 12) {
+      return (
+        <g>
+          {/* Filigree arch */}
+          <path
+            d="M17 20 A16 16 0 0 1 47 20"
+            fill="none"
+            stroke="#f6d886"
+            strokeWidth="0.9"
+            strokeDasharray="2 2"
+            opacity="0.58"
+          />
+          {/* Pearl Imperial Diadem */}
+          <path
+            d="M17 32 L19 19 L25.5 24 L32 13.5 L38.5 24 L45 19 L47 32 Z"
+            fill={`url(#${gradId})`}
+            stroke="#4d3206"
+            strokeWidth="1.15"
+            strokeLinejoin="round"
+          />
+          <circle cx="32" cy="12" r="2.2" fill="#fffdf6" stroke="#4d3206" strokeWidth="0.9" />
+          <circle cx="19" cy="17.5" r="1.7" fill="#fffdf6" stroke="#4d3206" strokeWidth="0.85" />
+          <circle cx="45" cy="17.5" r="1.7" fill="#fffdf6" stroke="#4d3206" strokeWidth="0.85" />
+          <circle cx="32" cy="25.5" r="2.8" fill="currentColor" stroke="#fff4cc" strokeWidth="0.9" />
+          {/* Empress collar & floral brooch */}
+          <path
+            d="M16 52 C17 41, 23 36, 32 36 C41 36, 47 41, 48 52 Z"
+            fill="currentColor"
+            opacity="0.78"
+            stroke="#f6d886"
+            strokeWidth="1.1"
+          />
+          <path
+            d="M22 37 Q32 46 42 37"
+            fill="none"
+            stroke="#fff0be"
+            strokeWidth="1.3"
+          />
+          <circle cx="32" cy="43" r="3" fill="#f6d886" stroke="#4d3206" strokeWidth="0.8" />
+          <circle cx="32" cy="43" r="1.2" fill="currentColor" />
+        </g>
+      );
+    }
+
+    // Jack (11)
     return (
-      <svg className="court-svg" viewBox="0 0 44 38" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#fff0b8" />
-            <stop offset="50%" stopColor="#e5b84b" />
-            <stop offset="100%" stopColor="#b07c1c" />
-          </linearGradient>
-        </defs>
-        {/* Radiant sunburst rays */}
+      <g>
+        {/* Plumed crest & halberd tips */}
         <path
-          d="M22 3 V8 M13 5.5 L16 9.5 M31 5.5 L28 9.5"
+          d="M13 30 L21 12 M51 30 L43 12"
           stroke="#f6d886"
           strokeWidth="1.2"
           strokeLinecap="round"
-          opacity="0.75"
+          opacity="0.6"
         />
-        {/* Crossed royal scepters */}
         <path
-          d="M9 32 L35 10 M35 32 L9 10"
-          stroke="#f6d886"
-          strokeWidth="1.35"
-          strokeLinecap="round"
-          opacity="0.45"
-        />
-        {/* Imperial Sovereign 5-point crown */}
-        <path
-          d="M8 26.5 L6 12.5 L14 18 L22 8.5 L30 18 L38 12.5 L36 26.5 Z"
+          d="M20 31 L22 18 L32 13 L42 18 L44 31 Z"
           fill={`url(#${gradId})`}
           stroke="#4d3206"
-          strokeWidth="1.2"
+          strokeWidth="1.15"
           strokeLinejoin="round"
         />
+        <path d="M32 13 V31" stroke="#4d3206" strokeWidth="1" opacity="0.55" />
+        <circle cx="32" cy="11.5" r="2" fill="currentColor" stroke="#f6d886" strokeWidth="1" />
+        {/* Knight heraldic tunic & sash */}
         <path
-          d="M12.5 25 C14.5 16.5, 29.5 16.5, 31.5 25"
-          fill="none"
-          stroke="#fff6d6"
-          strokeWidth="1"
-          opacity="0.75"
-        />
-        <circle cx="22" cy="7.5" r="2.1" fill="#fff3c4" stroke="#4d3206" strokeWidth="1" />
-        <circle cx="6" cy="11.5" r="1.6" fill="#fff3c4" stroke="#4d3206" strokeWidth="0.9" />
-        <circle cx="38" cy="11.5" r="1.6" fill="#fff3c4" stroke="#4d3206" strokeWidth="0.9" />
-        <polygon points="22,17 24.5,20.5 22,24 19.5,20.5" fill="currentColor" />
-        <rect x="8" y="28" width="28" height="3.6" rx="1.4" fill="#f6d886" stroke="#4d3206" strokeWidth="1" />
-      </svg>
-    );
-  }
-  if (rank === 12) {
-    return (
-      <svg className="court-svg" viewBox="0 0 44 38" aria-hidden="true">
-        {/* Filigree halo arc */}
-        <path
-          d="M10 15 A14 14 0 0 1 34 15"
-          fill="none"
+          d="M15 52 C16 40, 22 35, 32 35 C42 35, 48 40, 49 52 Z"
+          fill="currentColor"
+          opacity="0.82"
           stroke="#f6d886"
-          strokeWidth="0.95"
-          strokeDasharray="2 2"
-          opacity="0.65"
+          strokeWidth="1.1"
         />
-        {/* Pearl Diadem / Coronet */}
         <path
-          d="M9 26.5 L10.5 14 L16 18.5 L22 9.5 L28 18.5 L33.5 14 L35 26.5 Z"
-          fill="#f1ca69"
-          stroke="#4d3206"
-          strokeWidth="1.2"
-          strokeLinejoin="round"
+          d="M20 36 L44 50"
+          stroke="#fff0be"
+          strokeWidth="2.4"
+          strokeLinecap="round"
         />
-        {/* Tudor Rose centerpiece */}
-        <circle cx="22" cy="20.5" r="3.1" fill="currentColor" stroke="#fff6d6" strokeWidth="0.9" />
-        <circle cx="22" cy="20.5" r="1.2" fill="#fff3c4" />
-        {/* Pearl finials */}
-        <circle cx="22" cy="8" r="2.2" fill="#fffdf6" stroke="#4d3206" strokeWidth="0.9" />
-        <circle cx="10.5" cy="12.5" r="1.8" fill="#fffdf6" stroke="#4d3206" strokeWidth="0.9" />
-        <circle cx="33.5" cy="12.5" r="1.8" fill="#fffdf6" stroke="#4d3206" strokeWidth="0.9" />
-        <rect x="9" y="28" width="26" height="3.4" rx="1.4" fill="#f6d886" stroke="#4d3206" strokeWidth="1" />
-      </svg>
+      </g>
     );
-  }
+  };
+
   return (
-    <svg className="court-svg" viewBox="0 0 40 38" aria-hidden="true">
-      {/* Crossed halberds behind shield */}
-      <path
-        d="M8 33 L32 6 M32 33 L8 6"
-        stroke="#f6d886"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        opacity="0.6"
-      />
-      <path d="M29 5 L34 5 L33 10 Z" fill="#f6d886" opacity="0.7" />
-      <path d="M11 5 L6 5 L7 10 Z" fill="#f6d886" opacity="0.7" />
-      {/* Quartered Heraldic Heater Shield */}
-      <path
-        d="M20 6.5 L31 10.5 V19 C31 26.2 26 31 20 33.5 C14 31 9 26.2 9 19 V10.5 Z"
-        fill="#f1ca69"
-        stroke="#4d3206"
-        strokeWidth="1.3"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M20 9.5 L28.5 12.6 V19 C28.5 24.6 24.6 28.4 20 30.5 C15.4 28.4 11.5 24.6 11.5 19 V12.6 Z"
-        fill="currentColor"
-        opacity="0.88"
-      />
-      {/* Diagonal gilded sash */}
-      <path
-        d="M12.5 13 L27 26.5"
-        stroke="#fff3c4"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-      />
-      <path
-        d="M20 11 V28.5 M13 18.5 H27"
-        stroke="rgba(255, 243, 196, 0.5)"
+    <svg className="court-portrait-svg" viewBox="0 0 64 112" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fff3c4" />
+          <stop offset="52%" stopColor="#e5b84b" />
+          <stop offset="100%" stopColor="#b07c1c" />
+        </linearGradient>
+      </defs>
+
+      {/* Top royal portrait half */}
+      {renderHalf()}
+
+      {/* Mirrored bottom royal portrait half */}
+      <g transform="rotate(180 32 56)">{renderHalf()}</g>
+
+      {/* Center heraldic divider & medallion */}
+      <line
+        x1="6"
+        y1="56"
+        x2="58"
+        y2="56"
+        stroke="rgba(246, 216, 134, 0.55)"
         strokeWidth="1"
+      />
+      <polygon
+        points="32,42 46,56 32,70 18,56"
+        fill="#141115"
+        stroke="#f6d886"
+        strokeWidth="1.4"
+      />
+      <polygon
+        points="32,45.5 42.5,56 32,66.5 21.5,56"
+        fill="none"
+        stroke="rgba(246, 216, 134, 0.45)"
+        strokeWidth="0.7"
       />
     </svg>
   );
@@ -389,6 +448,9 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   playable = false,
   highlightTarget = false,
   disabled = false,
+  isDragging = false,
+  isDimmed = false,
+  neighborShiftPx = 0,
   size = 'md',
   className = '',
   style,
@@ -397,13 +459,19 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   dealDelayMs,
   isNew = false,
   onClick,
+  onPointerDown,
+  onPointerEnter,
+  onPointerLeave,
   title,
 }) => {
   const mergedStyle: React.CSSProperties | undefined =
-    style || fanStyle || dealDelayMs !== undefined
+    style || fanStyle || dealDelayMs !== undefined || neighborShiftPx !== 0
       ? {
           ...fanStyle,
           ...style,
+          ...(neighborShiftPx !== 0
+            ? ({ '--neighbor-x': `${neighborShiftPx}px` } as React.CSSProperties)
+            : {}),
           ...(dealDelayMs !== undefined
             ? ({ animationDelay: `${dealDelayMs}ms` } as React.CSSProperties)
             : {}),
@@ -426,6 +494,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   const rankLabel = RANK_LABELS[card.rank];
   const pips = PIP_LAYOUTS[card.rank];
   const isAce = card.rank === 14;
+  const isAceOfSpades = isAce && card.suit === 'spades';
   const isCourt = card.rank >= 11 && card.rank <= 13;
   const enableTilt = interactiveTilt && !disabled && Boolean(onClick);
 
@@ -445,14 +514,18 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       }
     : undefined;
 
-  const handlePointerLeave = enableTilt
-    ? (e: React.PointerEvent<HTMLButtonElement>) => {
-        e.currentTarget.style.removeProperty('--tilt-x');
-        e.currentTarget.style.removeProperty('--tilt-y');
-        e.currentTarget.style.removeProperty('--glare-x');
-        e.currentTarget.style.removeProperty('--glare-y');
-      }
-    : undefined;
+  const handlePointerLeave: React.PointerEventHandler<HTMLButtonElement> | undefined =
+    enableTilt || onPointerLeave
+      ? (e) => {
+          if (enableTilt) {
+            e.currentTarget.style.removeProperty('--tilt-x');
+            e.currentTarget.style.removeProperty('--tilt-y');
+            e.currentTarget.style.removeProperty('--glare-x');
+            e.currentTarget.style.removeProperty('--glare-y');
+          }
+          onPointerLeave?.(e);
+        }
+      : undefined;
 
   const classes = [
     'card',
@@ -465,6 +538,8 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
     playable ? 'card-playable' : '',
     highlightTarget ? 'card-target' : '',
     disabled ? 'card-disabled' : '',
+    isDragging ? 'card-dragging-origin' : '',
+    isDimmed ? 'card-dimmed' : '',
     onClick ? 'card-clickable' : '',
     enableTilt ? 'card-tiltable' : '',
     isNew ? 'card-deal-in' : '',
@@ -479,12 +554,20 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       className={classes}
       style={mergedStyle}
       onClick={onClick}
+      onPointerDown={onPointerDown}
+      onPointerEnter={onPointerEnter}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       disabled={!onClick || disabled}
       title={title ?? `${rankLabel} of ${SUIT_NAMES[card.suit]}${isTrump ? ' (Trump)' : ''}`}
       aria-label={`${rankLabel} of ${SUIT_NAMES[card.suit]}${isTrump ? ', trump' : ''}`}
     >
+      {isNew && (
+        <span className="card-flip-back" aria-hidden="true">
+          <CardBackArtwork />
+        </span>
+      )}
+
       {isTrump && <span className="card-trump-foil" aria-hidden="true" />}
       {isTrump && <span className="card-trump-frame" aria-hidden="true" />}
       {enableTilt && <span className="card-glare" aria-hidden="true" />}
@@ -518,33 +601,70 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
 
       {isAce && (
         <span className="card-ace-center" aria-hidden="true">
-          <span className="card-ace-ring">
+          <span className={`card-ace-ring ${isAceOfSpades ? 'card-ace-spades-ring' : ''}`}>
             <svg className="card-ace-guilloche" viewBox="0 0 64 64">
-              <circle
-                cx="32"
-                cy="32"
-                r="29"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.1"
-                strokeDasharray="1.8 3.2"
-                opacity="0.45"
-              />
-              <circle
-                cx="32"
-                cy="32"
-                r="24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="0.9"
-                opacity="0.3"
-              />
-              <path
-                d="M32 2 V8 M32 56 V62 M2 32 H8 M56 32 H62"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                opacity="0.45"
-              />
+              {isAceOfSpades ? (
+                <>
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="30"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeDasharray="1.5 2.4"
+                    opacity="0.65"
+                  />
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="25"
+                    fill="none"
+                    stroke="#c6952e"
+                    strokeWidth="1.3"
+                    opacity="0.7"
+                  />
+                  <path
+                    d="M32 1 L34 6 L32 9 L30 6 Z M32 63 L34 58 L32 55 L30 58 Z M1 32 L6 30 L9 32 L6 34 Z M63 32 L58 30 L55 32 L58 34 Z"
+                    fill="#c6952e"
+                    opacity="0.85"
+                  />
+                  <path
+                    d="M11 11 L16 16 M53 11 L48 16 M11 53 L16 48 M53 53 L48 48"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    opacity="0.5"
+                  />
+                </>
+              ) : (
+                <>
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="29"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.1"
+                    strokeDasharray="1.8 3.2"
+                    opacity="0.45"
+                  />
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="0.9"
+                    opacity="0.3"
+                  />
+                  <path
+                    d="M32 2 V8 M32 56 V62 M2 32 H8 M56 32 H62"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    opacity="0.45"
+                  />
+                </>
+              )}
             </svg>
             <SuitIcon suit={card.suit} className="card-ace-svg" />
           </span>
@@ -554,10 +674,8 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       {isCourt && (
         <span className="card-court-frame" aria-hidden="true">
           <span className="court-inner-border" />
-          <SuitIcon suit={card.suit} className="court-mini-svg court-mini-tl" />
-          <CourtIcon rank={card.rank as 11 | 12 | 13} />
+          <CourtPortrait rank={card.rank as 11 | 12 | 13} />
           <span className="court-letter">{rankLabel}</span>
-          <SuitIcon suit={card.suit} className="court-mini-svg court-mini-br" />
         </span>
       )}
 
