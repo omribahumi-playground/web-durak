@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   allAttacksDefended,
   canBeat,
@@ -10,6 +10,7 @@ import {
   getMaxTableAttacks,
   sortHand,
 } from '../game/engine';
+import { soundEngine } from '../game/sound';
 import {
   BOT_DIFFICULTY_LABELS,
   Card,
@@ -17,6 +18,8 @@ import {
   ClientGameState,
   GameAction,
   PublicPlayerState,
+  Suit,
+  TablePair,
 } from '../game/types';
 import {
   IconBook,
@@ -65,6 +68,53 @@ interface GameTableProps {
 const QUICK_EMOTES = ['Nice move!', 'Taking it 😅', 'Clean defense!', 'Good game!'];
 const BOT_SPEEDS: BotSpeed[] = [0.5, 1, 2, 4];
 
+type SeatDirection = 'bottom' | 'top' | 'left' | 'right';
+
+interface ExitingBoutSnapshot {
+  id: number;
+  pairs: TablePair[];
+  outcome: 'discard' | 'take';
+  targetDir: SeatDirection;
+  trumpSuit: Suit;
+}
+
+interface ArenaCallout {
+  id: number;
+  text: string;
+  tone: 'gold' | 'emerald' | 'crimson';
+}
+
+function getDirectionVector(dir: SeatDirection): React.CSSProperties {
+  switch (dir) {
+    case 'bottom':
+      return {
+        '--from-x': '0px',
+        '--from-y': '110px',
+        '--from-rot': '-6deg',
+      } as React.CSSProperties;
+    case 'top':
+      return {
+        '--from-x': '0px',
+        '--from-y': '-110px',
+        '--from-rot': '6deg',
+      } as React.CSSProperties;
+    case 'left':
+      return {
+        '--from-x': '-160px',
+        '--from-y': '-18px',
+        '--from-rot': '-14deg',
+      } as React.CSSProperties;
+    case 'right':
+      return {
+        '--from-x': '160px',
+        '--from-y': '-18px',
+        '--from-rot': '14deg',
+      } as React.CSSProperties;
+  }
+}
+
+const CONFETTI_PIECES = Array.from({ length: 18 }, (_, i) => i);
+
 export const GameTable: React.FC<GameTableProps> = ({
   role,
   roomCode,
@@ -92,6 +142,25 @@ export const GameTable: React.FC<GameTableProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAllHands, setShowAllHands] = useState(true);
   const [chatInput, setChatInput] = useState('');
+
+  // Motion & Choreography state (boolean pulse flags — never remount containers with key!)
+  const [exitingBout, setExitingBout] = useState<ExitingBoutSnapshot | null>(null);
+  const [callout, setCallout] = useState<ArenaCallout | null>(null);
+  const [newHandCardIds, setNewHandCardIds] = useState<Set<string>>(() => new Set());
+  const [isDeckPulsing, setIsDeckPulsing] = useState(false);
+  const [isDiscardPulsing, setIsDiscardPulsing] = useState(false);
+  const [isArenaShaking, setIsArenaShaking] = useState(false);
+
+  const prevGameRef = useRef<ClientGameState | null>(null);
+  const prevHandIdsRef = useRef<Set<string>>(new Set());
+  const attackOriginsRef = useRef<Map<string, SeatDirection>>(new Map());
+  const defenseOriginsRef = useRef<Map<string, SeatDirection>>(new Map());
+  const exitingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const calloutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const newCardsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deckPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const discardPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const myIndex = game.players.findIndex((p) => p.id === game.myPlayerId);
   const isSpectator = myIndex === -1;
@@ -146,6 +215,183 @@ export const GameTable: React.FC<GameTableProps> = ({
     }
     return list;
   }, [bottomIndex, game.players]);
+
+  const getSeatDirection = (seatIdx: number): SeatDirection => {
+    if (seatIdx === bottomIndex) return 'bottom';
+    const opp = opponents.find((o) => o.seatIdx === seatIdx);
+    return opp?.position ?? 'top';
+  };
+
+  useEffect(() => {
+    return () => {
+      if (exitingTimerRef.current) clearTimeout(exitingTimerRef.current);
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+      if (newCardsTimerRef.current) clearTimeout(newCardsTimerRef.current);
+      if (deckPulseTimerRef.current) clearTimeout(deckPulseTimerRef.current);
+      if (discardPulseTimerRef.current) clearTimeout(discardPulseTimerRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = prevGameRef.current;
+    const currentHandIds = new Set(bottomCardsRaw.map((c) => c.id));
+
+    if (!prev || prev.id !== game.id) {
+      // Fresh deal or game reset
+      if (exitingTimerRef.current) clearTimeout(exitingTimerRef.current);
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+      if (newCardsTimerRef.current) clearTimeout(newCardsTimerRef.current);
+      if (deckPulseTimerRef.current) clearTimeout(deckPulseTimerRef.current);
+      if (discardPulseTimerRef.current) clearTimeout(discardPulseTimerRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+
+      attackOriginsRef.current.clear();
+      defenseOriginsRef.current.clear();
+      setExitingBout(null);
+      setCallout(null);
+      setIsDeckPulsing(false);
+      setIsDiscardPulsing(false);
+      setIsArenaShaking(false);
+
+      if (currentHandIds.size > 0) {
+        setNewHandCardIds(new Set(currentHandIds));
+        newCardsTimerRef.current = setTimeout(() => {
+          setNewHandCardIds(new Set());
+        }, 700);
+      } else {
+        setNewHandCardIds(new Set());
+      }
+
+      prevGameRef.current = game;
+      prevHandIdsRef.current = currentHandIds;
+      return;
+    }
+
+    const getDirForPlayer = (seatIdx: number): SeatDirection => {
+      if (seatIdx === bottomIndex) return 'bottom';
+      const total = game.players.length;
+      const orderedCount = total - 1;
+      const offset = (seatIdx - bottomIndex + total) % total;
+      if (orderedCount === 1) return 'top';
+      if (orderedCount === 2) return offset === 1 ? 'left' : 'right';
+      if (orderedCount === 3) {
+        if (offset === 1) return 'left';
+        if (offset === 2) return 'top';
+        return 'right';
+      }
+      return 'top';
+    };
+
+    const showCallout = (text: string, tone: ArenaCallout['tone'], durationMs = 1150) => {
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+      setCallout({ id: Date.now() + Math.random(), text, tone });
+      calloutTimerRef.current = setTimeout(() => setCallout(null), durationMs);
+    };
+
+    let trumpPlayed = false;
+
+    // Detect new attack / throw-in / pass-attack cards
+    if (game.table.length > prev.table.length) {
+      const prevIds = new Set(prev.table.map((p) => p.attack.id));
+      let actingSeat = prev.attackerIndex;
+      for (let i = 0; i < game.players.length; i++) {
+        const prevCount = prev.players[i]?.cardCount ?? 0;
+        const currCount = game.players[i]?.cardCount ?? 0;
+        if (currCount < prevCount) {
+          actingSeat = i;
+          break;
+        }
+      }
+      const originDir = getDirForPlayer(actingSeat);
+      for (const pair of game.table) {
+        if (!prevIds.has(pair.attack.id)) {
+          attackOriginsRef.current.set(pair.attack.id, originDir);
+          if (pair.attack.suit === game.trumpSuit) trumpPlayed = true;
+        }
+      }
+
+      if (prev.table.length > 0 && prev.defenderIndex !== game.defenderIndex) {
+        showCallout('ATTACK PASSED!', 'gold', 1200);
+      }
+    }
+
+    // Detect new defense cards
+    for (let i = 0; i < game.table.length; i++) {
+      const currDef = game.table[i]?.defense;
+      const prevDef = prev.table[i]?.defense;
+      if (currDef && !prevDef) {
+        defenseOriginsRef.current.set(currDef.id, getDirForPlayer(prev.defenderIndex));
+        if (currDef.suit === game.trumpSuit) trumpPlayed = true;
+      }
+    }
+
+    if (trumpPlayed) {
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      setIsArenaShaking(false);
+      requestAnimationFrame(() => setIsArenaShaking(true));
+      shakeTimerRef.current = setTimeout(() => setIsArenaShaking(false), 320);
+    }
+
+    // Detect bout resolution (table cleared)
+    if (prev.table.length > 0 && game.table.length === 0) {
+      const outcome: 'discard' | 'take' =
+        game.discardCount > prev.discardCount ? 'discard' : 'take';
+      const targetDir: SeatDirection =
+        outcome === 'discard' ? 'right' : getDirForPlayer(prev.defenderIndex);
+      const prevDefenderName = prev.players[prev.defenderIndex]?.name ?? 'Defender';
+
+      if (exitingTimerRef.current) clearTimeout(exitingTimerRef.current);
+      setExitingBout({
+        id: game.version,
+        pairs: prev.table,
+        outcome,
+        targetDir,
+        trumpSuit: prev.trumpSuit,
+      });
+      exitingTimerRef.current = setTimeout(() => {
+        setExitingBout(null);
+      }, 560);
+
+      if (outcome === 'discard') {
+        if (discardPulseTimerRef.current) clearTimeout(discardPulseTimerRef.current);
+        setIsDiscardPulsing(false);
+        requestAnimationFrame(() => setIsDiscardPulsing(true));
+        discardPulseTimerRef.current = setTimeout(() => setIsDiscardPulsing(false), 440);
+        showCallout('DEFENDED · BITO', 'emerald', 1200);
+      } else {
+        showCallout(`${prevDefenderName.toUpperCase()} TAKES`, 'crimson', 1200);
+      }
+
+      attackOriginsRef.current.clear();
+      defenseOriginsRef.current.clear();
+    }
+
+    if (game.deckCount < prev.deckCount) {
+      if (deckPulseTimerRef.current) clearTimeout(deckPulseTimerRef.current);
+      setIsDeckPulsing(false);
+      requestAnimationFrame(() => setIsDeckPulsing(true));
+      deckPulseTimerRef.current = setTimeout(() => setIsDeckPulsing(false), 400);
+    }
+
+    // Detect newly drawn cards entering player's hand
+    const addedIds = new Set<string>();
+    for (const id of currentHandIds) {
+      if (!prevHandIdsRef.current.has(id)) {
+        addedIds.add(id);
+      }
+    }
+    if (addedIds.size > 0) {
+      if (newCardsTimerRef.current) clearTimeout(newCardsTimerRef.current);
+      setNewHandCardIds(addedIds);
+      newCardsTimerRef.current = setTimeout(() => {
+        setNewHandCardIds(new Set());
+      }, 700);
+    }
+
+    prevGameRef.current = game;
+    prevHandIdsRef.current = currentHandIds;
+  }, [bottomCardsRaw, bottomIndex, game]);
 
   const engineAdapter = useMemo(
     () => ({
@@ -240,6 +486,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     }
 
     // Otherwise select the card so player picks which attack card to beat or clicks Pass Attack
+    soundEngine.play('select');
     setSelectedCardId((prev) => (prev === card.id ? null : card.id));
   };
 
@@ -379,6 +626,15 @@ export const GameTable: React.FC<GameTableProps> = ({
 
   return (
     <div className="table-shell">
+      <div className="table-atmosphere" aria-hidden="true">
+        <span className="dust-mote mote-1" />
+        <span className="dust-mote mote-2" />
+        <span className="dust-mote mote-3" />
+        <span className="dust-mote mote-4" />
+        <span className="dust-mote mote-5" />
+        <span className="dust-mote mote-6" />
+      </div>
+
       {/* Top HUD */}
       <header className="table-hud">
         <div className="hud-left">
@@ -530,7 +786,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       {/* Main Felt Arena */}
       <main className={`felt-board players-${game.players.length}`}>
         {/* Compact mobile-only opponents + deck top bar (hidden on desktop) */}
-        <div className="mobile-top-strip">
+        <div className={`mobile-top-strip ${isSpectator ? 'mobile-spectator' : ''}`}>
           <div className="mobile-opponents-row">
             {opponents.map(({ player, seatIdx }) => {
               const badge = getRoleBadge(seatIdx, player);
@@ -556,12 +812,14 @@ export const GameTable: React.FC<GameTableProps> = ({
                     )}
                     <span className="opponent-count">{player.cardCount}</span>
                   </div>
-                  {badge && (
-                    <span className={`role-pill role-pill-xs ${badge.cls}`}>
-                      {badge.icon}
-                      <span>{badge.text}</span>
-                    </span>
-                  )}
+                  <div className="mobile-opp-role-slot">
+                    {badge && (
+                      <span className={`role-pill role-pill-xs ${badge.cls}`}>
+                        {badge.icon}
+                        <span>{badge.text}</span>
+                      </span>
+                    )}
+                  </div>
                   {isSpectator && showAllHands && game.revealedHands?.[player.id] && (
                     <div className="mobile-revealed-chips" aria-label={`${player.name}'s cards`}>
                       {sortHand(game.revealedHands[player.id], game.trumpSuit, 'suit').map((c) => (
@@ -643,13 +901,15 @@ export const GameTable: React.FC<GameTableProps> = ({
               {isSpectator && showAllHands && game.revealedHands?.[player.id] ? (
                 <div className="opponent-revealed-fan" aria-label={`${player.name}'s revealed hand`}>
                   {sortHand(game.revealedHands[player.id], game.trumpSuit, 'suit').map((c) => (
-                    <PlayingCard
+                    <span
                       key={c.id}
-                      card={c}
-                      isTrump={c.suit === game.trumpSuit}
-                      size="sm"
-                      className="revealed-opp-card"
-                    />
+                      className={`spec-mini-card hud-suit-${c.suit} ${
+                        c.suit === game.trumpSuit ? 'spec-mini-trump' : ''
+                      }`}
+                    >
+                      <span>{c.rank <= 10 ? c.rank : ['J', 'Q', 'K', 'A'][c.rank - 11]}</span>
+                      <SuitIcon suit={c.suit} className="spec-mini-suit" />
+                    </span>
                   ))}
                 </div>
               ) : (
@@ -674,7 +934,7 @@ export const GameTable: React.FC<GameTableProps> = ({
         {/* Left Deck / Talon */}
         <aside className="deck-zone">
           <div className="zone-caption">Draw Pile</div>
-          <div className="talon-wrap">
+          <div className={`talon-wrap ${isDeckPulsing ? 'talon-pulse' : ''}`}>
             {game.deckCount > 0 ? (
               <>
                 <PlayingCard
@@ -714,7 +974,10 @@ export const GameTable: React.FC<GameTableProps> = ({
         {/* Right Side (Desktop Symmetry): Visual Discard Pile + Recent Moves */}
         <aside className="side-right-zone">
           <div className="zone-caption">Discard ({game.discardCount})</div>
-          <div className="discard-visual" title={`${game.discardCount} cards discarded`}>
+          <div
+            className={`discard-visual ${isDiscardPulsing ? 'discard-absorb' : ''}`}
+            title={`${game.discardCount} cards discarded`}
+          >
             {game.discardCount > 0 ? (
               <div className="discard-stack">
                 {game.discardCount >= 6 && (
@@ -736,8 +999,8 @@ export const GameTable: React.FC<GameTableProps> = ({
           <div className="mini-log-panel">
             <div className="mini-log-title">Recent Plays</div>
             <div className="mini-log-list">
-              {game.actionLog.slice(-4).map((entry) => (
-                <div key={entry.id} className="mini-log-entry">
+              {game.actionLog.slice(-3).map((entry) => (
+                <div key={entry.id} className="mini-log-entry" title={entry.text}>
                   {entry.text}
                 </div>
               ))}
@@ -746,41 +1009,111 @@ export const GameTable: React.FC<GameTableProps> = ({
         </aside>
 
         {/* Center Table Pairs */}
-        <section className="battle-arena" aria-label="Battle table">
-          {game.table.length === 0 ? (
-            <div className="empty-arena-hint">
-              <div className={`arena-emblem hud-suit-${game.trumpSuit}`}>
-                <SuitIcon suit={game.trumpSuit} className="arena-emblem-svg" />
-              </div>
-              <p>Bout #{game.boutNumber} · Trump: {SUIT_NAMES[game.trumpSuit]}</p>
+        <section
+          className={`battle-arena ${isArenaShaking ? 'arena-trump-impact' : ''}`}
+          aria-label="Battle table"
+        >
+          <span className="arena-corner arena-corner-tl" aria-hidden="true" />
+          <span className="arena-corner arena-corner-tr" aria-hidden="true" />
+          <span className="arena-corner arena-corner-bl" aria-hidden="true" />
+          <span className="arena-corner arena-corner-br" aria-hidden="true" />
+
+          {callout && (
+            <div key={callout.id} className={`arena-callout callout-${callout.tone}`} role="status">
+              {callout.text}
             </div>
-          ) : (
-            <div className="table-pairs">
-              {game.table.map((pair, idx) => {
-                const isTargetable = validTargetsForSelected.has(idx);
-                return (
-                  <div key={`${pair.attack.id}-${idx}`} className="table-pair">
+          )}
+
+          <div className="arena-stage">
+            {exitingBout && game.table.length === 0 ? (
+              <div
+                key={`exit-${exitingBout.id}`}
+                className={`table-pairs exiting-bout ${
+                  exitingBout.outcome === 'discard'
+                    ? 'sweep-discard'
+                    : `sweep-take-${exitingBout.targetDir}`
+                }`}
+                aria-hidden="true"
+              >
+                {exitingBout.pairs.map((pair, idx) => (
+                  <div key={`exit-${pair.attack.id}-${idx}`} className="table-pair table-pair-ghost">
                     <PlayingCard
                       card={pair.attack}
-                      isTrump={pair.attack.suit === game.trumpSuit}
-                      highlightTarget={isTargetable}
+                      isTrump={pair.attack.suit === exitingBout.trumpSuit}
                       size="md"
-                      onClick={isTargetable ? () => handleTableAttackClick(idx) : undefined}
                     />
                     {pair.defense && (
-                      <div className="defense-overlay">
+                      <div className="defense-overlay defense-overlay-ghost">
                         <PlayingCard
                           card={pair.defense}
-                          isTrump={pair.defense.suit === game.trumpSuit}
+                          isTrump={pair.defense.suit === exitingBout.trumpSuit}
                           size="md"
                         />
                       </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                ))}
+              </div>
+            ) : game.table.length === 0 ? (
+              <div className="empty-arena-hint">
+                <div className={`arena-emblem hud-suit-${game.trumpSuit}`}>
+                  <SuitIcon suit={game.trumpSuit} className="arena-emblem-svg" />
+                </div>
+                <p>Bout #{game.boutNumber} · Trump: {SUIT_NAMES[game.trumpSuit]}</p>
+              </div>
+            ) : (
+              <div className="table-pairs" data-pairs={game.table.length}>
+                {game.table.map((pair, idx) => {
+                  const isTargetable = validTargetsForSelected.has(idx);
+                  const attackDir =
+                    attackOriginsRef.current.get(pair.attack.id) ??
+                    getSeatDirection(game.attackerIndex);
+                  const defenseDir = pair.defense
+                    ? defenseOriginsRef.current.get(pair.defense.id) ??
+                      getSeatDirection(game.defenderIndex)
+                    : null;
+                  const attackIsTrump = pair.attack.suit === game.trumpSuit;
+                  const defenseIsTrump = pair.defense?.suit === game.trumpSuit;
+
+                  return (
+                    <div
+                      key={`${pair.attack.id}-${idx}`}
+                      className="table-pair"
+                      style={getDirectionVector(attackDir)}
+                    >
+                      <span
+                        className={`card-impact-ring ${attackIsTrump ? 'impact-trump' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <PlayingCard
+                        card={pair.attack}
+                        isTrump={attackIsTrump}
+                        highlightTarget={isTargetable}
+                        size="md"
+                        onClick={isTargetable ? () => handleTableAttackClick(idx) : undefined}
+                      />
+                      {pair.defense && defenseDir && (
+                        <div
+                          className="defense-overlay"
+                          style={getDirectionVector(defenseDir)}
+                        >
+                          <span
+                            className={`card-impact-ring ${defenseIsTrump ? 'impact-trump' : ''}`}
+                            aria-hidden="true"
+                          />
+                          <PlayingCard
+                            card={pair.defense}
+                            isTrump={defenseIsTrump}
+                            size="md"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <div className="arena-meta">
             <span className="arena-last-text">{game.lastActionText}</span>
@@ -841,7 +1174,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               {selectedCard && selectedCanPassAttack && (
                 <button
                   type="button"
-                  className="btn btn-gold btn-sm"
+                  className="btn btn-gold btn-sm btn-action-pulse"
                   onClick={() => {
                     onAction({
                       type: 'pass_attack',
@@ -871,7 +1204,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               {canPassTurnNow && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-primary btn-sm btn-action-pulse"
                   onClick={() => {
                     setSelectedCardId(null);
                     onAction({ type: 'pass_turn', playerId: game.myPlayerId });
@@ -923,7 +1256,31 @@ export const GameTable: React.FC<GameTableProps> = ({
             </button>
           </div>
 
-          <div className="hand-tray">
+          <div
+            className="hand-tray"
+            style={
+              {
+                '--hand-overlap':
+                  sortedHand.length > 10
+                    ? '-30px'
+                    : sortedHand.length > 8
+                      ? '-20px'
+                      : sortedHand.length > 6
+                        ? '-10px'
+                        : '0px',
+                '--mobile-hand-overlap':
+                  sortedHand.length >= 11
+                    ? '-34px'
+                    : sortedHand.length >= 9
+                      ? '-28px'
+                      : sortedHand.length >= 7
+                        ? '-20px'
+                        : sortedHand.length >= 5
+                          ? '-10px'
+                          : '0px',
+              } as React.CSSProperties
+            }
+          >
             {isSpectator && !showAllHands ? (
               Array.from({ length: Math.min(me?.cardCount ?? 0, 10) }).map((_, idx) => (
                 <PlayingCard
@@ -942,8 +1299,17 @@ export const GameTable: React.FC<GameTableProps> = ({
                   : 'No cards in hand.'}
               </div>
             ) : (
-              sortedHand.map((card) => {
+              sortedHand.map((card, idx) => {
                 const playable = !isSpectator && isCardPlayable(card);
+                const total = sortedHand.length;
+                const mid = (total - 1) / 2;
+                const offset = idx - mid;
+                const maxStepAngle = total <= 1 ? 0 : Math.min(2.6, 11 / Math.max(1, mid));
+                const fanAngle = offset * maxStepAngle;
+                const normDist = mid > 0 ? Math.abs(offset) / mid : 0;
+                const fanY = Math.round(normDist * normDist * 13);
+                const isNew = newHandCardIds.has(card.id);
+
                 return (
                   <PlayingCard
                     key={card.id}
@@ -952,6 +1318,15 @@ export const GameTable: React.FC<GameTableProps> = ({
                     selected={!isSpectator && selectedCardId === card.id}
                     playable={playable}
                     disabled={!isSpectator && !playable}
+                    interactiveTilt={!isSpectator}
+                    isNew={isNew}
+                    dealDelayMs={isNew ? Math.min(idx * 55, 360) : undefined}
+                    fanStyle={
+                      {
+                        '--fan-angle': `${fanAngle.toFixed(2)}deg`,
+                        '--fan-y': `${fanY}px`,
+                      } as React.CSSProperties
+                    }
                     size="lg"
                     className="hand-card"
                     onClick={isSpectator ? undefined : () => handleCardClick(card)}
@@ -968,8 +1343,13 @@ export const GameTable: React.FC<GameTableProps> = ({
         <aside className="chat-drawer">
           <div className="drawer-head">
             <h3>Table Chat</h3>
-            <button type="button" className="btn btn-ghost btn-xs" onClick={() => setChatOpen(false)}>
-              ✕
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs btn-icon-only"
+              aria-label="Close chat"
+              onClick={() => setChatOpen(false)}
+            >
+              <IconClose size={14} />
             </button>
           </div>
           <div className="chat-feed">
@@ -1008,67 +1388,124 @@ export const GameTable: React.FC<GameTableProps> = ({
       )}
 
       {/* Game Over Overlay */}
-      {game.phase === 'finished' && (
-        <div className="modal-backdrop">
-          <div className="modal-card gameover-card">
-            <div className="gameover-emblem">{game.isDraw ? '🤝' : '🃏'}</div>
-            <h2>
-              {game.isDraw
-                ? 'It’s a Draw!'
-                : `${durakPlayer?.name ?? 'Someone'} is the Durak!`}
-            </h2>
-            <p className="muted">
-              {game.isDraw
-                ? 'Everyone cleared their hand on the final bout.'
-                : isSpectator
-                  ? 'AI battle complete! Deal again or tweak bot difficulties in the lobby.'
-                  : game.durakId === game.myPlayerId
-                    ? 'You were the last player holding cards — better luck next deal!'
-                    : 'Well played! You escaped being the Durak.'}
-            </p>
-
-            <div className="standings-list">
-              {game.winnerIds.map((wid, i) => {
-                const p = game.players.find((pl) => pl.id === wid);
-                return (
-                  <div key={wid} className="standing-row">
-                    <span>🏆 #{i + 1}</span>
-                    <strong>{p?.name}</strong>
-                    <span className="muted-tiny">Winner</span>
-                  </div>
-                );
-              })}
-              {durakPlayer && (
-                <div className="standing-row standing-durak">
-                  <span>🃏 Last</span>
-                  <strong>{durakPlayer.name}</strong>
-                  <span className="muted-tiny">Durak ({durakPlayer.cardCount} left)</span>
+      {game.phase === 'finished' && (() => {
+        const isLocalDurak = !game.isDraw && !isSpectator && game.durakId === game.myPlayerId;
+        const showCelebration = game.isDraw || !isLocalDurak;
+        return (
+          <div className="modal-backdrop">
+            {showCelebration && (
+              <div className="confetti-burst" aria-hidden="true">
+                {CONFETTI_PIECES.map((i) => (
+                  <span
+                    key={i}
+                    className={`confetti-piece confetti-c-${i % 4}`}
+                    style={
+                      {
+                        '--cx': `${((i * 37) % 94) + 3}%`,
+                        '--cdelay': `${((i * 73) % 900)}ms`,
+                        '--cdur': `${1900 + ((i * 193) % 1100)}ms`,
+                        '--crot': `${(i * 67) % 360}deg`,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            <div className={`modal-card gameover-card ${isLocalDurak ? 'gameover-durak' : 'gameover-victory'}`}>
+              <div className="gameover-crest-wrap">
+                {showCelebration && <span className="gameover-sunburst" aria-hidden="true" />}
+                <div className="gameover-emblem">
+                  {game.isDraw ? (
+                    <SuitIcon suit={game.trumpSuit} className="gameover-emblem-svg" />
+                  ) : isLocalDurak ? (
+                    <svg className="gameover-emblem-svg" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                      <path
+                        d="M10 34 L8 18 L17 24 L24 10 L31 24 L40 18 L38 34 Z"
+                        fill="rgba(201,54,60,0.35)"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinejoin="round"
+                      />
+                      <circle cx="8" cy="15" r="2.6" fill="currentColor" />
+                      <circle cx="24" cy="7.5" r="2.8" fill="currentColor" />
+                      <circle cx="40" cy="15" r="2.6" fill="currentColor" />
+                      <rect x="10" y="36" width="28" height="4" rx="2" fill="currentColor" />
+                    </svg>
+                  ) : (
+                    <IconTrophy size={42} />
+                  )}
                 </div>
-              )}
-            </div>
+              </div>
 
-            <div className="gameover-stats">
-              <span>Bouts: {game.boutNumber}</span>
-              <span>Discarded: {game.discardCount}</span>
-            </div>
+              <h2>
+                {game.isDraw
+                  ? 'It’s a Draw!'
+                  : `${durakPlayer?.name ?? 'Someone'} is the Durak!`}
+              </h2>
+              <p className="muted">
+                {game.isDraw
+                  ? 'Everyone cleared their hand on the final bout.'
+                  : isSpectator
+                    ? 'AI battle complete! Deal again or tweak bot difficulties in the lobby.'
+                    : isLocalDurak
+                      ? 'You were the last player holding cards — better luck next deal!'
+                      : 'Well played! You escaped being the Durak.'}
+              </p>
 
-            <div className="modal-actions">
-              {role === 'host' ? (
-                <>
-                  <button type="button" className="btn btn-gold" onClick={onPlayAgain}>
-                    Deal Again
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={onReturnToLobby}>
-                    Back to Lobby
-                  </button>
-                </>
-              ) : (
-                <p className="muted-small">Waiting for host to deal again or return to lobby...</p>
-              )}
+              <div className="standings-list">
+                {game.winnerIds.map((wid, i) => {
+                  const p = game.players.find((pl) => pl.id === wid);
+                  return (
+                    <div
+                      key={wid}
+                      className="standing-row"
+                      style={{ animationDelay: `${i * 75}ms` }}
+                    >
+                      <span className="standing-rank">
+                        <IconTrophy size={14} /> #{i + 1}
+                      </span>
+                      <strong>{p?.name}</strong>
+                      <span className="muted-tiny">Winner</span>
+                    </div>
+                  );
+                })}
+                {durakPlayer && (
+                  <div
+                    className="standing-row standing-durak"
+                    style={{ animationDelay: `${game.winnerIds.length * 75}ms` }}
+                  >
+                    <span className="standing-rank">
+                      <SuitIcon suit={game.trumpSuit} className="standing-suit-svg" /> Last
+                    </span>
+                    <strong>{durakPlayer.name}</strong>
+                    <span className="muted-tiny">Durak ({durakPlayer.cardCount} left)</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="gameover-stats">
+                <span>Bouts: {game.boutNumber}</span>
+                <span>Discarded: {game.discardCount}</span>
+              </div>
+
+              <div className="modal-actions">
+                {role === 'host' ? (
+                  <>
+                    <button type="button" className="btn btn-gold" onClick={onPlayAgain}>
+                      Deal Again
+                    </button>
+                    <button type="button" className="btn btn-secondary" onClick={onReturnToLobby}>
+                      Back to Lobby
+                    </button>
+                  </>
+                ) : (
+                  <p className="muted-small">Waiting for host to deal again or return to lobby...</p>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

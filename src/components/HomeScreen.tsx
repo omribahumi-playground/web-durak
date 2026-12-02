@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
+import { Card } from '../game/types';
 import { IconBook, IconDownload, IconEye, IconGlobe, IconQr } from './Icons';
+import { PlayingCard, SuitIcon } from './PlayingCard';
 import { QrScannerModal } from './QrCodeTools';
+
+const HERO_ROYAL_CARDS: { card: Card; isTrump?: boolean }[] = [
+  { card: { id: 'hero-10s', suit: 'spades', rank: 10 } },
+  { card: { id: 'hero-jc', suit: 'clubs', rank: 11 } },
+  { card: { id: 'hero-qd', suit: 'diamonds', rank: 12 }, isTrump: true },
+  { card: { id: 'hero-kh', suit: 'hearts', rank: 13 } },
+  { card: { id: 'hero-as', suit: 'spades', rank: 14 } },
+];
 
 interface HomeScreenProps {
   localName: string;
@@ -71,14 +81,50 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="home-shell">
-      <div className="home-hero">
-        <div className="home-suits" aria-hidden="true">
-          <span>♠</span>
-          <span className="suit-red">♥</span>
-          <span>♣</span>
-          <span className="suit-red">♦</span>
+      <div className="table-atmosphere" aria-hidden="true">
+        <span className="dust-mote mote-1" />
+        <span className="dust-mote mote-2" />
+        <span className="dust-mote mote-3" />
+        <span className="dust-mote mote-4" />
+      </div>
+
+      <div className="home-hero reveal-1">
+        <div className="hero-card-fan" aria-hidden="true">
+          {HERO_ROYAL_CARDS.map((item, idx) => {
+            const offset = idx - 2;
+            return (
+              <div
+                key={item.card.id}
+                className="hero-fan-slot"
+                style={
+                  {
+                    '--hero-rot': `${offset * 9}deg`,
+                    '--hero-x': `${offset * 30}px`,
+                    '--hero-y': `${Math.abs(offset) * Math.abs(offset) * 5}px`,
+                    '--hero-delay': `${idx * 0.28}s`,
+                  } as React.CSSProperties
+                }
+              >
+                <PlayingCard
+                  card={item.card}
+                  isTrump={item.isTrump}
+                  size="sm"
+                  className="hero-showcase-card"
+                />
+              </div>
+            );
+          })}
         </div>
+
         <h1 className="home-title">DURAK</h1>
+        <div className="hero-brass-divider" aria-hidden="true">
+          <span className="divider-line" />
+          <SuitIcon suit="spades" className="divider-suit" />
+          <SuitIcon suit="hearts" className="divider-suit divider-suit-red" />
+          <SuitIcon suit="diamonds" className="divider-suit divider-suit-red" />
+          <SuitIcon suit="clubs" className="divider-suit" />
+          <span className="divider-line" />
+        </div>
         <p className="home-subtitle">
           Play Durak with friends or challenge computer opponents — 2 to 4 players
         </p>
@@ -112,7 +158,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </div>
 
-      <section className="panel public-banner">
+      <section className="panel public-banner reveal-2">
         <div className="public-banner-info">
           <div className="panel-badge badge-emerald">Public Halls &amp; Chat</div>
           <h2>Browse Public Halls &amp; Open Tables</h2>
@@ -137,7 +183,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </section>
 
-      <div className="home-grid">
+      <div className="home-grid reveal-3">
         {/* Play vs Computer */}
         <section className="panel home-card">
           <div className="panel-badge">Offline &amp; Instant</div>

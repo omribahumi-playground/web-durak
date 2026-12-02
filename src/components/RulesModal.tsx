@@ -1,4 +1,5 @@
 import React from 'react';
+import { IconClose } from './Icons';
 
 interface RulesModalProps {
   onClose: () => void;
@@ -10,8 +11,13 @@ export const RulesModal: React.FC<RulesModalProps> = ({ onClose }) => {
       <div className="modal-card rules-card" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-head">
           <h2>How to Play Durak</h2>
-          <button type="button" className="btn btn-ghost btn-xs" onClick={onClose}>
-            ✕
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs btn-icon-only"
+            aria-label="Close rules"
+            onClick={onClose}
+          >
+            <IconClose size={15} />
           </button>
         </div>
 

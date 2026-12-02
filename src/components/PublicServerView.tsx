@@ -6,6 +6,8 @@ import {
   ServerChatMessage,
   ServerConnectionStatus,
 } from '../net/publicServer';
+import { IconBot, IconUser } from './Icons';
+import { PlayingCard } from './PlayingCard';
 
 interface PublicServerViewProps {
   localName: string;
@@ -168,7 +170,15 @@ export const PublicServerView: React.FC<PublicServerViewProps> = ({
 
           {filteredTables.length === 0 ? (
             <div className="empty-tables-box">
-              <div className="empty-tables-icon">🃏</div>
+              <div className="empty-tables-cards" aria-hidden="true">
+                <PlayingCard faceDown size="sm" className="empty-card-left" />
+                <PlayingCard
+                  card={{ id: 'empty-ace', suit: 'spades', rank: 14 }}
+                  isTrump
+                  size="sm"
+                  className="empty-card-right"
+                />
+              </div>
               <h3>No open tables in {activeServer.name} yet</h3>
               <p className="muted">
                 Start a public table here and anyone browsing <strong>{activeServer.name}</strong> can join in one click—or fill remaining seats with AI bots.
@@ -218,8 +228,13 @@ export const PublicServerView: React.FC<PublicServerViewProps> = ({
                         <span>Host: {t.hostName}</span>
                         <span>· {t.deckSize}-Card Deck</span>
                         <span>· {t.variant === 'passing' ? 'Passing Mode' : 'Classic'}</span>
-                        <span>
-                          · {t.humanCount}👤 {t.botCount > 0 ? `${t.botCount}🤖 ` : ''}
+                        <span className="meta-seat-counts">
+                          · {t.humanCount} <IconUser size={12} />{' '}
+                          {t.botCount > 0 ? (
+                            <>
+                              {t.botCount} <IconBot size={12} />{' '}
+                            </>
+                          ) : null}
                           ({t.filledSeats}/{t.maxPlayers} seats)
                         </span>
                       </div>
