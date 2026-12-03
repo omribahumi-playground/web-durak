@@ -1764,7 +1764,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           </div>
 
           <div
-            className="hand-tray"
+            className={`hand-tray ${sortedHand.length >= 11 ? 'hand-tray-dense' : ''} ${sortedHand.length >= 16 ? 'hand-tray-ultra' : ''}`.trim()}
             style={
               {
                 '--hand-overlap':
@@ -1776,15 +1776,17 @@ export const GameTable: React.FC<GameTableProps> = ({
                         ? '-10px'
                         : '0px',
                 '--mobile-hand-overlap':
-                  sortedHand.length >= 11
-                    ? '-34px'
+                  sortedHand.length >= 10
+                    ? '-28px'
                     : sortedHand.length >= 9
-                      ? '-28px'
-                      : sortedHand.length >= 7
-                        ? '-20px'
-                        : sortedHand.length >= 5
-                          ? '-10px'
-                          : '0px',
+                      ? '-24px'
+                      : sortedHand.length >= 8
+                        ? '-19px'
+                        : sortedHand.length >= 7
+                          ? '-13px'
+                          : sortedHand.length >= 6
+                            ? '-4px'
+                            : '2px',
               } as React.CSSProperties
             }
           >

@@ -1749,8 +1749,8 @@ textarea:focus {
 .table-pair {
   position: relative;
   isolation: isolate;
-  width: 104px;
-  height: 144px;
+  width: 112px;
+  height: 158px;
   animation: cardFlyIn 0.34s var(--ease-slam) both;
 }
 
@@ -1760,9 +1760,9 @@ textarea:focus {
 
 .defense-overlay {
   position: absolute;
-  top: 14px;
-  left: 14px;
-  transform: rotate(7deg);
+  top: 24px;
+  left: 18px;
+  transform: rotate(6deg);
   z-index: 10;
   animation: defenseSlamIn 0.3s var(--ease-spring) both;
 }
@@ -3590,21 +3590,28 @@ textarea:focus {
   }
 
   .mobile-spectator .mobile-opp-pill {
-    height: 68px;
+    height: auto;
+    min-height: 64px;
+    padding: 4px 4px;
+    gap: 3px;
   }
 
   .mobile-opp-line {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
     max-width: 100%;
-    font-size: 0.72rem;
+    font-size: 0.68rem;
     font-weight: 600;
   }
 
+  .mobile-opp-line .seat-type-icon {
+    display: none;
+  }
+
   .mobile-opp-line .opponent-count {
-    font-size: 0.66rem;
-    padding: 0 5px;
+    font-size: 0.64rem;
+    padding: 0 4px;
     flex-shrink: 0;
   }
 
@@ -3630,10 +3637,14 @@ textarea:focus {
 
   .mobile-revealed-chips {
     display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: flex-start;
+    overflow-x: hidden;
+    overflow-y: auto;
     max-width: 100%;
-    height: 16px;
+    height: auto;
+    max-height: 52px;
     gap: 2px;
     scrollbar-width: none;
   }
@@ -3648,10 +3659,10 @@ textarea:focus {
     gap: 1px;
     background: #ffffff;
     border-radius: 3px;
-    padding: 0 3px;
-    font-size: 0.62rem;
+    padding: 1px 3px;
+    font-size: 0.6rem;
     font-weight: 800;
-    line-height: 1.3;
+    line-height: 1.15;
     flex-shrink: 0;
   }
 
@@ -3743,7 +3754,7 @@ textarea:focus {
     grid-template-columns: repeat(3, auto);
     justify-content: center;
     align-content: center;
-    gap: 8px 14px;
+    gap: 8px 10px;
   }
 
   .table-pairs[data-pairs='1'] {
@@ -3755,19 +3766,19 @@ textarea:focus {
   }
 
   .table-pair {
-    width: 68px;
-    height: 94px;
+    width: 78px;
+    height: 110px;
   }
 
   .defense-overlay {
-    top: 10px;
-    left: 10px;
-    transform: rotate(5deg);
+    top: 24px;
+    left: 16px;
+    transform: rotate(4deg);
   }
 
   .card-md {
-    width: 58px;
-    height: 84px;
+    width: 60px;
+    height: 86px;
     border-radius: 7px;
   }
 
@@ -3781,7 +3792,7 @@ textarea:focus {
     left: 3px;
     min-width: 16px;
     padding: 0;
-    gap: 1px;
+    gap: 0;
   }
 
   .card-md .card-corner-br,
@@ -3799,12 +3810,13 @@ textarea:focus {
   }
 
   .card-md .card-rank {
-    font-size: 0.86rem;
+    font-size: 0.88rem;
+    line-height: 1;
   }
 
   .card-md .card-corner-suit-svg {
-    width: 10px;
-    height: 10px;
+    width: 11px;
+    height: 11px;
   }
 
   .card-md .card-trump-pip {
@@ -3844,13 +3856,20 @@ textarea:focus {
     display: none;
   }
 
-  /* Bottom Player Dock: touch-friendly + legible overlapping swipeable hand! */
+  /* Bottom Player Dock: touch-friendly + dense legible hand! */
   .player-dock {
     flex-shrink: 0;
     height: auto;
     padding: 8px 8px 6px;
     gap: 5px;
     border-radius: 14px;
+  }
+
+  .seat-popup-dock {
+    top: 6px;
+    right: 8px;
+    left: auto;
+    transform: none;
   }
 
   .prompt-strip {
@@ -3898,11 +3917,12 @@ textarea:focus {
   }
 
   .my-identity .tag {
-    font-size: 0.6rem;
-    padding: 1px 5px;
+    font-size: 0.56rem;
+    padding: 1px 4px;
   }
 
   .my-identity strong {
+    min-width: 48px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3923,8 +3943,8 @@ textarea:focus {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     gap: 0;
-    height: 120px;
-    padding: 12px 8px 4px;
+    height: 104px;
+    padding: 12px 6px 4px;
   }
 
   .hand-tray::-webkit-scrollbar {
@@ -3941,39 +3961,72 @@ textarea:focus {
     margin-left: 0;
   }
 
+  .hand-tray.hand-tray-dense {
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: flex-start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    height: auto;
+    max-height: 158px;
+    padding: 30px 10px 6px;
+  }
+
+  .hand-tray-dense .hand-card,
+  .hand-tray-dense .hand-card:first-child {
+    margin-left: -8px;
+    margin-right: -8px;
+    margin-top: -24px;
+  }
+
+  .hand-tray-ultra .hand-card,
+  .hand-tray-ultra .hand-card:first-child {
+    margin-left: -11px;
+    margin-right: -11px;
+    margin-top: -28px;
+  }
+
   .card-lg {
-    width: 72px;
-    height: 104px;
-    border-radius: 8px;
+    width: 58px;
+    height: 86px;
+    border-radius: 7px;
   }
 
   @media (max-width: 360px) {
     .card-lg {
-      width: 64px;
-      height: 92px;
+      width: 52px;
+      height: 78px;
     }
     .hand-tray {
-      height: 110px;
+      height: 96px;
     }
   }
 
   .card-lg .card-corner {
     top: 3px;
     left: 3px;
-    min-width: 18px;
-    padding: 1px;
+    min-width: 17px;
+    padding: 0;
     gap: 1px;
   }
 
-  .card-lg .card-corner-br {
-    top: auto;
-    left: auto;
-    bottom: 3px;
-    right: 3px;
+  .card-lg .card-corner-br,
+  .card-lg .card-pips {
+    display: none;
+  }
+
+  .card-lg .card-compact-center {
+    display: grid;
+  }
+
+  .card-lg .card-compact-suit-svg {
+    width: 22px;
+    height: 22px;
   }
 
   .card-lg .card-rank {
-    font-size: 0.96rem;
+    font-size: 0.94rem;
+    line-height: 1;
   }
 
   .card-lg .card-corner-suit-svg {
@@ -3982,8 +4035,8 @@ textarea:focus {
   }
 
   .card-lg .card-trump-pip {
-    width: 15px;
-    height: 15px;
+    width: 13px;
+    height: 13px;
   }
 
   .card-lg .trump-star-svg {
@@ -3991,30 +4044,20 @@ textarea:focus {
     height: 8px;
   }
 
-  .card-lg .card-pips {
-    top: 16%;
-    bottom: 16%;
-    left: 29%;
-    right: 29%;
-  }
-
-  .card-lg .card-pip-svg {
-    width: 11px;
-    height: 11px;
-  }
-
-  .card-lg .card-pips-dense .card-pip-svg {
-    width: 9.5px;
-    height: 9.5px;
-  }
-
   .card-lg .card-ace-svg {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
+  }
+
+  .card-lg .card-court-frame {
+    top: 12%;
+    bottom: 12%;
+    left: 26%;
+    right: 26%;
   }
 
   .card-lg .court-letter {
-    font-size: 0.72rem;
+    font-size: 0.62rem;
   }
 
   .card-playable {
@@ -4024,6 +4067,7 @@ textarea:focus {
   .card-selected {
     --card-y: -12px !important;
     --card-scale: 1.05 !important;
+    z-index: 25;
   }
 
   /* Home, Lobby & Public Servers mobile spacing & anti-overflow */
