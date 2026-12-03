@@ -43,6 +43,8 @@ import {
   IconUser,
 } from './Icons';
 import type { TableTheme } from '../App';
+import { deriveMatchAnalyticsMeta } from '../analytics';
+import { computeWinRate, PlayerStats } from '../game/stats';
 import { BotSpeed } from '../hooks/useDurakSession';
 import { PlayingCard, SUIT_NAMES, SuitIcon } from './PlayingCard';
 import { PopoverPanel, hidePopoverById } from './UiPopovers';
@@ -51,6 +53,7 @@ interface GameTableProps {
   role: 'host' | 'guest';
   roomCode: string;
   game: ClientGameState;
+  playerStats?: PlayerStats;
   rttMs: number | null;
   soundEnabled: boolean;
   fourColorDeck: boolean;
@@ -154,6 +157,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   role,
   roomCode,
   game,
+  playerStats,
   rttMs,
   soundEnabled,
   fourColorDeck,
@@ -2087,6 +2091,23 @@ export const GameTable: React.FC<GameTableProps> = ({
                 <span>Bouts: {game.boutNumber}</span>
                 <span>Discarded: {game.discardCount}</span>
               </div>
+
+              {playerStats && (() => {
+                const meta = deriveMatchAnalyticsMeta(game, false);
+                if (meta.mode !== 'solo' || meta.ai_difficulty === 'none') return null;
+                const bucket = playerStats.byDifficulty[meta.ai_difficulty];
+                const rate = computeWinRate(bucket);
+                if (!bucket || rate === null) return null;
+                const diffLabel =
+                  meta.ai_difficulty === 'mixed'
+                    ? 'Mixed AI'
+                    : `${BOT_DIFFICULTY_LABELS[meta.ai_difficulty]} AI`;
+                return (
+                  <div className="gameover-ai-record">
+                    Record vs {diffLabel}: <strong>{rate}%</strong> ({bucket.wins}W–{bucket.losses}L)
+                  </div>
+                );
+              })()}
 
               <div className="modal-actions">
                 {role === 'host' ? (

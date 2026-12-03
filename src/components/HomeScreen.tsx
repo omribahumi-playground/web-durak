@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import type { TableTheme } from '../App';
+import { computeWinRate, PlayerStats } from '../game/stats';
 import { Card } from '../game/types';
-import { IconBook, IconClose, IconGlobe, IconPlane, IconQr } from './Icons';
+import { IconBook, IconClose, IconGlobe, IconPlane, IconQr, IconTrophy } from './Icons';
 import { PlayingCard, SuitIcon } from './PlayingCard';
 import { QrScannerModal } from './QrCodeTools';
 import { PlayerNamePill, SettingsPopover } from './UiPopovers';
@@ -37,6 +38,8 @@ interface HomeScreenProps {
   onHostRoom: (maxPlayers: 2 | 3 | 4) => void;
   onJoinRoom: (roomCode: string) => void;
   onJoinManualOffer: (offerCode: string) => Promise<string>;
+  playerStats: PlayerStats;
+  onOpenStats: () => void;
   onOpenRules: () => void;
 }
 
@@ -63,6 +66,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onHostRoom,
   onJoinRoom,
   onJoinManualOffer,
+  playerStats,
+  onOpenStats,
   onOpenRules,
 }) => {
   const [soloSize, setSoloSize] = useState<2 | 3 | 4>(2);
@@ -101,6 +106,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const tableWord = publicTablesCount === 1 ? 'table' : 'tables';
+  const aiWinRate = computeWinRate(playerStats.vsAi);
 
   return (
     <div className="home-shell">
@@ -123,10 +129,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <button
             type="button"
             className="btn btn-ghost btn-sm btn-icon-row"
+            onClick={onOpenStats}
+            title="View your personal win rate and play time"
+          >
+            <IconTrophy size={14} />
+            <span>Stats</span>
+            {aiWinRate !== null && (
+              <span className="stats-badge-pct">{aiWinRate}%</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm btn-icon-row"
             onClick={onOpenRules}
           >
             <IconBook size={14} />
-            <span>How to Play</span>
+            <span className="home-rules-label-full">How to Play</span>
+            <span className="home-rules-label-short">Rules</span>
           </button>
           <SettingsPopover
             tableTheme={tableTheme}

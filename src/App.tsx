@@ -15,6 +15,15 @@ import { LobbyView } from './components/LobbyView';
 import { PublicServerView } from './components/PublicServerView';
 import { QrCodeDisplay } from './components/QrCodeTools';
 import { RulesModal } from './components/RulesModal';
+import { StatsModal } from './components/StatsModal';
+import {
+  loadPlayerStats,
+  PlayerStats,
+  recordAbandonedPlayTime,
+  recordMatchResult,
+  resetPlayerStats,
+  savePlayerStats,
+} from './game/stats';
 import { useDurakSession } from './hooks/useDurakSession';
 import { usePublicServer } from './hooks/usePublicServer';
 import { usePwaInstall } from './hooks/usePwaInstall';
@@ -31,6 +40,8 @@ export const App: React.FC = () => {
 
   const [homeView, setHomeView] = useState<'home' | 'servers'>('home');
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [playerStats, setPlayerStats] = useState<PlayerStats>(loadPlayerStats);
   const [isPublicTable, setIsPublicTable] = useState(false);
   const [publicTableTitle, setPublicTableTitle] = useState('');
   const [fourColorDeck, setFourColorDeck] = useState<boolean>(() => {
@@ -126,10 +137,16 @@ export const App: React.FC = () => {
       const cur = activeMatchRef.current;
       if (cur) {
         if (!cur.finished) {
+          const durationSec = Math.max(1, cur.timer.getElapsedSeconds());
           trackEvent('match_abandoned', {
             ...cur.meta,
             bouts: cur.latestBouts,
-            duration_sec: Math.max(1, cur.timer.getElapsedSeconds()),
+            duration_sec: durationSec,
+          });
+          setPlayerStats((prevStats) => {
+            const next = recordAbandonedPlayTime(prevStats, durationSec);
+            savePlayerStats(next);
+            return next;
           });
         }
         cur.timer.dispose();
@@ -142,10 +159,16 @@ export const App: React.FC = () => {
       const prev = activeMatchRef.current;
       if (prev) {
         if (!prev.finished) {
+          const durationSec = Math.max(1, prev.timer.getElapsedSeconds());
           trackEvent('match_abandoned', {
             ...prev.meta,
             bouts: prev.latestBouts,
-            duration_sec: Math.max(1, prev.timer.getElapsedSeconds()),
+            duration_sec: durationSec,
+          });
+          setPlayerStats((prevStats) => {
+            const next = recordAbandonedPlayTime(prevStats, durationSec);
+            savePlayerStats(next);
+            return next;
           });
         }
         prev.timer.dispose();
@@ -172,6 +195,17 @@ export const App: React.FC = () => {
       const durationSec = Math.max(1, active.timer.getElapsedSeconds());
       active.timer.dispose();
       const outcome = deriveLocalOutcome(game);
+
+      setPlayerStats((prevStats) => {
+        const next = recordMatchResult(prevStats, {
+          mode: active.meta.mode,
+          aiDifficulty: active.meta.ai_difficulty,
+          outcome,
+          durationSec,
+        });
+        savePlayerStats(next);
+        return next;
+      });
 
       trackEvent('match_finished', {
         ...active.meta,
@@ -200,10 +234,16 @@ export const App: React.FC = () => {
       const cur = activeMatchRef.current;
       if (cur && !cur.finished) {
         cur.finished = true;
+        const durationSec = Math.max(1, cur.timer.getElapsedSeconds());
         trackEvent('match_abandoned', {
           ...cur.meta,
           bouts: cur.latestBouts,
-          duration_sec: Math.max(1, cur.timer.getElapsedSeconds()),
+          duration_sec: durationSec,
+        });
+        setPlayerStats((prevStats) => {
+          const next = recordAbandonedPlayTime(prevStats, durationSec);
+          savePlayerStats(next);
+          return next;
         });
         cur.timer.dispose();
         activeMatchRef.current = null;
@@ -343,6 +383,11 @@ export const App: React.FC = () => {
           }}
           onJoinRoom={(code) => session.joinRoomByCode(code)}
           onJoinManualOffer={(offer) => session.joinManualOffer(offer)}
+          playerStats={playerStats}
+          onOpenStats={() => {
+            trackEvent('feature_used', { feature: 'stats' });
+            setStatsOpen(true);
+          }}
           onOpenRules={handleOpenRules}
         />
       )}
@@ -463,6 +508,7 @@ export const App: React.FC = () => {
           role={session.role}
           roomCode={session.lobby.roomCode}
           game={session.clientGame}
+          playerStats={playerStats}
           rttMs={session.rttMs}
           soundEnabled={session.soundEnabled}
           fourColorDeck={fourColorDeck}
@@ -487,6 +533,13 @@ export const App: React.FC = () => {
       )}
 
       {rulesOpen && <RulesModal onClose={() => setRulesOpen(false)} />}
+      {statsOpen && (
+        <StatsModal
+          stats={playerStats}
+          onReset={() => setPlayerStats(resetPlayerStats())}
+          onClose={() => setStatsOpen(false)}
+        />
+      )}
     </div>
   );
 };

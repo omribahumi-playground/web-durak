@@ -4755,6 +4755,188 @@ textarea:focus {
   }
 }
 
+.home-rules-label-short {
+  display: none;
+}
+
+.stats-badge-pct {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(224, 185, 99, 0.22);
+  color: var(--gold-strong);
+  border: 1px solid rgba(224, 185, 99, 0.35);
+}
+
+.stats-modal {
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stats-modal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.2rem;
+  color: var(--gold-strong);
+}
+
+.stats-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: rgba(5, 14, 11, 0.6);
+  border: 1px solid rgba(224, 185, 99, 0.22);
+}
+
+.stat-tile-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.stat-tile-value {
+  font-size: 1.45rem;
+  line-height: 1.15;
+  color: var(--gold-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-tile-sub {
+  font-size: 0.74rem;
+  color: #cfe0d8;
+}
+
+.stats-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stats-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stats-section-head h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.stats-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.stats-diff-row {
+  display: grid;
+  grid-template-columns: 80px 1fr 64px 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.stats-diff-badge {
+  text-align: center;
+}
+
+.stats-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.stats-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #27aa75, #f6d886);
+  transition: width 0.25s ease;
+}
+
+.stats-diff-record {
+  font-size: 0.76rem;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-diff-pct {
+  font-size: 0.82rem;
+  color: var(--gold-strong);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.stats-reset-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gameover-ai-record {
+  margin: -10px 0 16px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  display: inline-block;
+  background: rgba(224, 185, 99, 0.14);
+  border: 1px solid rgba(224, 185, 99, 0.34);
+  font-size: 0.82rem;
+  color: #f4e6be;
+}
+
+.gameover-ai-record strong {
+  color: var(--gold-strong);
+}
+
+@media (max-width: 520px) {
+  .home-rules-label-full {
+    display: none;
+  }
+  .home-rules-label-short {
+    display: inline;
+  }
+  .stats-summary-grid {
+    grid-template-columns: 1fr;
+  }
+  .stats-diff-row {
+    grid-template-columns: 74px 1fr 56px 36px;
+    gap: 6px;
+  }
+}
+
 /* ---------- QR Code Display & Camera Scanner ---------- */
 .qr-display-box {
   display: flex;
