@@ -42,6 +42,12 @@ export interface TablePair {
   defense: Card | null;
 }
 
+export interface ResolvedBoutSnapshot {
+  pairs: TablePair[];
+  outcome: 'discard' | 'took';
+  defenderIndex: number;
+}
+
 export interface PlayerState {
   id: string;
   name: string;
@@ -91,6 +97,7 @@ export interface GameState {
   attackerIndex: number;
   defenderIndex: number;
   table: TablePair[];
+  lastResolvedBout?: ResolvedBoutSnapshot | null;
   defenderStartHandCount: number;
   passedPlayerIds: string[];
   boutNumber: number;
@@ -119,6 +126,7 @@ export interface ClientGameState {
   attackerIndex: number;
   defenderIndex: number;
   table: TablePair[];
+  lastResolvedBout?: ResolvedBoutSnapshot | null;
   defenderStartHandCount: number;
   passedPlayerIds: string[];
   boutNumber: number;

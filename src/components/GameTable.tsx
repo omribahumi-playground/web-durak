@@ -172,7 +172,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   onLeave,
 }) => {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
-  const [sortMode, setSortMode] = useState<'suit' | 'rank'>('suit');
+  const [sortMode, setSortMode] = useState<'suit' | 'rank'>('rank');
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAllHands, setShowAllHands] = useState(true);
@@ -444,10 +444,12 @@ export const GameTable: React.FC<GameTableProps> = ({
     if (prev.table.length > 0 && game.table.length === 0) {
       const outcome: 'discard' | 'take' =
         game.discardCount > prev.discardCount ? 'discard' : 'take';
+      const resolvedPairs = game.lastResolvedBout?.pairs ?? prev.table;
+      const resolvedDefenderIdx = game.lastResolvedBout?.defenderIndex ?? prev.defenderIndex;
       const targetDir: SeatDirection =
-        outcome === 'discard' ? 'right' : getDirForPlayer(prev.defenderIndex);
-      const prevDefenderName = prev.players[prev.defenderIndex]?.name ?? 'Defender';
-      const tableCardTotal = prev.table.reduce(
+        outcome === 'discard' ? 'right' : getDirForPlayer(resolvedDefenderIdx);
+      const prevDefenderName = prev.players[resolvedDefenderIdx]?.name ?? 'Defender';
+      const tableCardTotal = resolvedPairs.reduce(
         (acc, p) => acc + 1 + (p.defense ? 1 : 0),
         0,
       );
@@ -455,24 +457,24 @@ export const GameTable: React.FC<GameTableProps> = ({
       if (exitingTimerRef.current) clearTimeout(exitingTimerRef.current);
       setExitingBout({
         id: game.version,
-        pairs: prev.table,
+        pairs: resolvedPairs,
         outcome,
         targetDir,
         trumpSuit: prev.trumpSuit,
       });
       exitingTimerRef.current = setTimeout(() => {
         setExitingBout(null);
-      }, 560);
+      }, outcome === 'discard' ? 1320 : 820);
 
       if (outcome === 'discard') {
         if (discardPulseTimerRef.current) clearTimeout(discardPulseTimerRef.current);
         setIsDiscardPulsing(false);
         requestAnimationFrame(() => setIsDiscardPulsing(true));
         discardPulseTimerRef.current = setTimeout(() => setIsDiscardPulsing(false), 440);
-        showCallout('DEFENDED · BITO', 'emerald', 1200);
+        showCallout('DEFENDED · BITO', 'emerald', 1550);
       } else {
         showCallout(`${prevDefenderName.toUpperCase()} TAKES`, 'crimson', 1200);
-        triggerSeatPopup(prev.defenderIndex, `+${tableCardTotal} CARDS`, 'crimson', 1250);
+        triggerSeatPopup(resolvedDefenderIdx, `+${tableCardTotal} CARDS`, 'crimson', 1250);
         soundEngine.haptic([14, 24, 14]);
       }
 
@@ -946,6 +948,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   };
 
   const maxAttacks = getMaxTableAttacks(game);
+  const hasBots = game.players.some((p) => p.type === 'bot');
   const durakPlayer = game.players.find((p) => p.id === game.durakId);
   const moodClass =
     game.subPhase === 'taking'
@@ -1003,6 +1006,23 @@ export const GameTable: React.FC<GameTableProps> = ({
         <div className="hud-right">
           {role === 'guest' && rttMs !== null && (
             <span className="hud-chip hud-rtc hud-desktop-only">Online</span>
+          )}
+          {role === 'host' && hasBots && !isSpectator && (
+            <div className="hud-speed-wrap hud-desktop-only" title="Computer AI speed">
+              <span className="hud-speed-label">AI</span>
+              <div className="speed-pills" role="group" aria-label="AI speed">
+                {BOT_SPEEDS.map((spd) => (
+                  <button
+                    key={spd}
+                    type="button"
+                    className={`speed-pill ${botSpeed === spd ? 'active' : ''}`}
+                    onClick={() => onChangeBotSpeed(spd)}
+                  >
+                    {spd}×
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
           <button
             type="button"
@@ -1145,6 +1165,23 @@ export const GameTable: React.FC<GameTableProps> = ({
                   <span>Export Replay (JSON)</span>
                 </button>
               )}
+              {role === 'host' && hasBots && !isSpectator && (
+                <div className="mobile-speed-row">
+                  <span className="mobile-speed-label">AI Speed</span>
+                  <div className="speed-pills" role="group" aria-label="AI speed">
+                    {BOT_SPEEDS.map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        className={`speed-pill ${botSpeed === spd ? 'active' : ''}`}
+                        onClick={() => onChangeBotSpeed(spd)}
+                      >
+                        {spd}×
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {role === 'host' && (
                 <button
                   type="button"
@@ -1221,7 +1258,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                   </div>
                   {isSpectator && showAllHands && game.revealedHands?.[player.id] && (
                     <div className="mobile-revealed-chips" aria-label={`${player.name}'s cards`}>
-                      {sortHand(game.revealedHands[player.id], game.trumpSuit, 'suit').map((c) => (
+                      {sortHand(game.revealedHands[player.id], game.trumpSuit, sortMode).map((c) => (
                         <span
                           key={c.id}
                           className={`mini-card-chip hud-suit-${c.suit} ${
@@ -1309,7 +1346,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               </div>
               {isSpectator && showAllHands && game.revealedHands?.[player.id] ? (
                 <div className="opponent-revealed-fan" aria-label={`${player.name}'s revealed hand`}>
-                  {sortHand(game.revealedHands[player.id], game.trumpSuit, 'suit').map((c) => (
+                  {sortHand(game.revealedHands[player.id], game.trumpSuit, sortMode).map((c) => (
                     <span
                       key={c.id}
                       className={`spec-mini-card hud-suit-${c.suit} ${

@@ -1888,23 +1888,23 @@ textarea:focus {
 }
 
 .sweep-discard {
-  animation: boutSweepDiscard 0.56s cubic-bezier(0.32, 0, 0.67, 0.25) forwards;
+  animation: boutSweepDiscard 0.54s cubic-bezier(0.32, 0, 0.67, 0.25) 0.74s forwards;
 }
 
 .sweep-take-bottom {
-  animation: boutSweepTakeBottom 0.56s cubic-bezier(0.32, 0, 0.67, 0.25) forwards;
+  animation: boutSweepTakeBottom 0.54s cubic-bezier(0.32, 0, 0.67, 0.25) 0.24s forwards;
 }
 
 .sweep-take-top {
-  animation: boutSweepTakeTop 0.56s cubic-bezier(0.32, 0, 0.67, 0.25) forwards;
+  animation: boutSweepTakeTop 0.54s cubic-bezier(0.32, 0, 0.67, 0.25) 0.24s forwards;
 }
 
 .sweep-take-left {
-  animation: boutSweepTakeLeft 0.56s cubic-bezier(0.32, 0, 0.67, 0.25) forwards;
+  animation: boutSweepTakeLeft 0.54s cubic-bezier(0.32, 0, 0.67, 0.25) 0.24s forwards;
 }
 
 .sweep-take-right {
-  animation: boutSweepTakeRight 0.56s cubic-bezier(0.32, 0, 0.67, 0.25) forwards;
+  animation: boutSweepTakeRight 0.54s cubic-bezier(0.32, 0, 0.67, 0.25) 0.24s forwards;
 }
 
 @keyframes boutSweepDiscard {
@@ -4602,6 +4602,48 @@ textarea:focus {
 .speed-pill.active {
   background: rgba(224, 185, 99, 0.25);
   color: var(--gold-strong);
+}
+
+.hud-speed-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(7, 18, 14, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 2px 3px 2px 8px;
+}
+
+.hud-speed-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hud-speed-wrap .speed-pills {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.mobile-speed-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.mobile-speed-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .opponent-revealed-fan {

@@ -10,6 +10,7 @@ import {
   PlayerType,
   BotDifficulty,
   RANK_LABELS,
+  ResolvedBoutSnapshot,
   SUIT_SYMBOLS,
   SUITS,
   Suit,
@@ -383,6 +384,7 @@ export function createInitialGameState(
     attackerIndex,
     defenderIndex,
     table: [],
+    lastResolvedBout: null,
     defenderStartHandCount: players[defenderIndex].hand.length,
     passedPlayerIds: [],
     boutNumber: 1,
@@ -515,6 +517,12 @@ function finishBout(
     }
   }
 
+  const resolvedSnapshot: ResolvedBoutSnapshot = {
+    pairs: state.table.map((p) => ({ attack: p.attack, defense: p.defense })),
+    outcome,
+    defenderIndex: state.defenderIndex,
+  };
+
   const remaining = players.filter((p) => !p.isOut);
   if (remaining.length <= 1) {
     const isDraw = remaining.length === 0;
@@ -533,6 +541,7 @@ function finishBout(
       hasHadDiscard,
       players,
       table: [],
+      lastResolvedBout: resolvedSnapshot,
       passedPlayerIds: [],
       lastActionText: endText,
       actionLog: appendLog(appendLog(state.actionLog, summaryText), endText),
@@ -566,6 +575,7 @@ function finishBout(
     attackerIndex: nextAttackerIndex,
     defenderIndex: nextDefenderIndex,
     table: [],
+    lastResolvedBout: resolvedSnapshot,
     defenderStartHandCount: players[nextDefenderIndex].hand.length,
     passedPlayerIds: [],
     boutNumber: state.boutNumber + 1,
@@ -650,6 +660,7 @@ export function applyGameAction(
       players,
       knownOpponentCards: removeKnownCard(state.knownOpponentCards, players, player.id, card.id),
       table,
+      lastResolvedBout: state.subPhase === 'initial_attack' ? null : state.lastResolvedBout,
       passedPlayerIds: [],
       lastActionText: text,
       actionLog: appendLog(state.actionLog, text),
@@ -867,6 +878,7 @@ export function sanitizeGameStateForPlayer(
       attack: pair.attack,
       defense: pair.defense,
     })),
+    lastResolvedBout: state.lastResolvedBout ?? null,
     defenderStartHandCount: state.defenderStartHandCount,
     passedPlayerIds: [...state.passedPlayerIds],
     boutNumber: state.boutNumber,

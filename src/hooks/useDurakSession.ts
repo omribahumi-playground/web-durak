@@ -54,6 +54,18 @@ function pickUniqueBotName(usedNames: Set<string>, preferredIndex = 0): string {
 export type BotSpeed = 0.5 | 1 | 2 | 4;
 export type SessionRole = 'home' | 'host' | 'guest';
 
+function loadSavedBotSpeed(): BotSpeed {
+  if (typeof window === 'undefined') return 1;
+  const raw = Number(window.localStorage.getItem('durak_bot_speed'));
+  return raw === 0.5 || raw === 1 || raw === 2 || raw === 4 ? raw : 1;
+}
+
+function getResolutionPauseMs(soundEvent?: SoundEvent): number {
+  if (soundEvent === 'discard') return 1150;
+  if (soundEvent === 'take') return 700;
+  return 0;
+}
+
 function buildInitialSeats(
   hostId: string,
   hostName: string,
@@ -128,7 +140,7 @@ export function useDurakSession() {
   const [rttMs, setRttMs] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [botSpeed, setBotSpeed] = useState<BotSpeed>(1);
+  const [botSpeed, setBotSpeed] = useState<BotSpeed>(loadSavedBotSpeed);
   const [botsPaused, setBotsPaused] = useState<boolean>(false);
 
   const hostNetRef = useRef<HostNetworkManager | null>(null);
@@ -138,7 +150,7 @@ export function useDurakSession() {
   const replayInitialStateRef = useRef<GameState | null>(null);
   const replayMovesRef = useRef<ReplayMove[]>([]);
   const botTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const botSpeedRef = useRef<BotSpeed>(1);
+  const botSpeedRef = useRef<BotSpeed>(botSpeed);
   const botsPausedRef = useRef<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -223,7 +235,7 @@ export function useDurakSession() {
     });
   }, []);
 
-  const scheduleBotIfNeeded = useCallback(() => {
+  const scheduleBotIfNeeded = useCallback((extraPauseMs = 0) => {
     if (botTimerRef.current) {
       clearTimeout(botTimerRef.current);
       botTimerRef.current = null;
@@ -235,13 +247,20 @@ export function useDurakSession() {
     const plannedAction = pickNextBotAction(currentGame);
     if (!plannedAction) return;
 
-    const baseDelayMs =
+    const rawBaseMs =
       plannedAction.type === 'pass_turn'
-        ? 620
+        ? 950
         : plannedAction.type === 'take'
-          ? 700
-          : 780;
-    const delayMs = Math.max(120, Math.round(baseDelayMs / botSpeedRef.current));
+          ? 1100
+          : plannedAction.type === 'defend' || plannedAction.type === 'pass_attack'
+            ? 1150
+            : currentGame.subPhase === 'initial_attack'
+              ? 1250
+              : 1450;
+    const baseDelay = Math.max(180, Math.round(rawBaseMs / botSpeedRef.current));
+    const boutPause =
+      extraPauseMs > 0 ? Math.min(1700, Math.round(extraPauseMs / botSpeedRef.current)) : 0;
+    const delayMs = baseDelay + boutPause;
 
     botTimerRef.current = setTimeout(() => {
       if (botsPausedRef.current) return;
@@ -254,7 +273,7 @@ export function useDurakSession() {
       if (res.ok) {
         recordReplayMove(latest, actionNow);
         syncGameToAll(res.state, res.soundEvent);
-        scheduleBotIfNeeded();
+        scheduleBotIfNeeded(getResolutionPauseMs(res.soundEvent));
       }
     }, delayMs);
   }, [recordReplayMove, syncGameToAll]);
@@ -263,7 +282,10 @@ export function useDurakSession() {
     (speed: BotSpeed) => {
       botSpeedRef.current = speed;
       setBotSpeed(speed);
-      if (!botsPausedRef.current) {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('durak_bot_speed', String(speed));
+      }
+      if (!botsPausedRef.current && gameRef.current?.phase === 'playing') {
         scheduleBotIfNeeded();
       }
     },
@@ -318,7 +340,7 @@ export function useDurakSession() {
 
       recordReplayMove(currentGame, action);
       syncGameToAll(result.state, result.soundEvent);
-      scheduleBotIfNeeded();
+      scheduleBotIfNeeded(getResolutionPauseMs(result.soundEvent));
     },
     [recordReplayMove, scheduleBotIfNeeded, showToast, syncGameToAll],
   );
@@ -346,8 +368,6 @@ export function useDurakSession() {
     setRttMs(null);
     botsPausedRef.current = false;
     setBotsPaused(false);
-    botSpeedRef.current = 1;
-    setBotSpeed(1);
     setRole('home');
   }, []);
 

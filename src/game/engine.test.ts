@@ -643,4 +643,51 @@ describe('Durak Engine', () => {
     expect(verified.finalState.durakId).toBe(sim.durakId);
     expect(verified.finalState.version).toBe(sim.version);
   });
+
+  it('captures complete defended pairs in lastResolvedBout on Bito and clears on next attack', () => {
+    const base = createInitialGameState(
+      [
+        { id: 'p1', name: 'A', type: 'human' },
+        { id: 'p2', name: 'B', type: 'human' },
+      ],
+      { ...DEFAULT_SETTINGS, maxPlayers: 2, deckSize: 36 },
+      deterministicRng(77),
+    );
+    const custom: GameState = {
+      ...base,
+      trumpSuit: 'hearts',
+      attackerIndex: 0,
+      defenderIndex: 1,
+      defenderStartHandCount: 1,
+      players: [
+        { ...base.players[0], hand: [makeCard('spades', 7), makeCard('clubs', 8)] },
+        { ...base.players[1], hand: [makeCard('spades', 9), makeCard('diamonds', 10)] },
+      ],
+    };
+
+    const r1 = applyGameAction(custom, { type: 'attack', playerId: 'p1', cardId: 'spades-7' });
+    expect(r1.ok).toBe(true);
+    // Defender has defenderStartHandCount: 1, so defending auto-resolves Bito!
+    const r2 = applyGameAction(r1.state, {
+      type: 'defend',
+      playerId: 'p2',
+      cardId: 'spades-9',
+      targetIndex: 0,
+    });
+    expect(r2.ok).toBe(true);
+    expect(r2.soundEvent).toBe('discard');
+    expect(r2.state.table).toHaveLength(0);
+    expect(r2.state.lastResolvedBout).toEqual({
+      outcome: 'discard',
+      defenderIndex: 1,
+      pairs: [{ attack: makeCard('spades', 7), defense: makeCard('spades', 9) }],
+    });
+
+    const sanitized = sanitizeGameStateForPlayer(r2.state, 'p1');
+    expect(sanitized.lastResolvedBout).toEqual(r2.state.lastResolvedBout);
+
+    const r3 = applyGameAction(r2.state, { type: 'attack', playerId: 'p2', cardId: 'diamonds-10' });
+    expect(r3.ok).toBe(true);
+    expect(r3.state.lastResolvedBout).toBeNull();
+  });
 });

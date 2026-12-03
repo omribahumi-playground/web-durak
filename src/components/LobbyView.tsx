@@ -8,6 +8,7 @@ import {
   LobbyState,
 } from '../game/types';
 import type { TableTheme } from '../App';
+import type { BotSpeed } from '../hooks/useDurakSession';
 import { PublicServerInfo } from '../net/publicServer';
 import { SignalingStatus } from '../net/webrtc';
 import {
@@ -41,6 +42,8 @@ interface LobbyViewProps {
   onPostInviteToServerChat: () => void;
   onToggleFourColorDeck: () => void;
   onCycleTheme: () => void;
+  botSpeed: BotSpeed;
+  onChangeBotSpeed: (speed: BotSpeed) => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onToggleSeatBot: (seatIndex: number) => void;
   onSetSeatBotDifficulty: (seatIndex: number, difficulty: BotDifficulty) => void;
@@ -52,6 +55,13 @@ interface LobbyViewProps {
   onOpenRules: () => void;
   onLeave: () => void;
 }
+
+const BOT_SPEED_OPTIONS: { value: BotSpeed; label: string; desc: string }[] = [
+  { value: 0.5, label: 'Slow', desc: 'Slow (~2.5s/move) — extra relaxed pace to read every play.' },
+  { value: 1, label: 'Normal', desc: 'Normal (~1.2s/move) — comfortable human pace with clear Bito pauses.' },
+  { value: 2, label: 'Fast', desc: 'Fast (~0.6s/move) — brisk tempo for experienced players.' },
+  { value: 4, label: 'Turbo', desc: 'Turbo (~0.3s/move) — rapid-fire AI turns.' },
+];
 
 const DIFFICULTY_DESCRIPTIONS: Record<BotDifficulty, string> = {
   easy: 'Relaxed play with occasional mistakes — great for learning.',
@@ -81,6 +91,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onPostInviteToServerChat,
   onToggleFourColorDeck,
   onCycleTheme,
+  botSpeed,
+  onChangeBotSpeed,
   onUpdateSettings,
   onToggleSeatBot,
   onSetSeatBotDifficulty,
@@ -686,6 +698,26 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               </div>
               <p className="muted-tiny">
                 {DIFFICULTY_DESCRIPTIONS[lobby.settings.botDifficulty]}
+              </p>
+            </div>
+
+            <div className="setting-group">
+              <label>Computer AI Speed</label>
+              <div className="segmented-control">
+                {BOT_SPEED_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={!isHost}
+                    className={`seg-btn ${botSpeed === opt.value ? 'active' : ''}`}
+                    onClick={() => onChangeBotSpeed(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="muted-tiny">
+                {BOT_SPEED_OPTIONS.find((o) => o.value === botSpeed)?.desc}
               </p>
             </div>
 

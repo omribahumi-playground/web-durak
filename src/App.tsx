@@ -243,6 +243,8 @@ export const App: React.FC = () => {
           onPostInviteToServerChat={handlePostInviteToServerChat}
           onToggleFourColorDeck={toggleFourColorDeck}
           onCycleTheme={cycleTableTheme}
+          botSpeed={session.botSpeed}
+          onChangeBotSpeed={session.changeBotSpeed}
           onUpdateSettings={session.updateSettings}
           onToggleSeatBot={session.toggleSeatBot}
           onSetSeatBotDifficulty={session.setSeatBotDifficulty}
