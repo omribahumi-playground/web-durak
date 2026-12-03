@@ -1,4 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AnalyticsScreen,
+  createForegroundTimer,
+  deriveLocalOutcome,
+  deriveMatchAnalyticsMeta,
+  ForegroundTimer,
+  MatchAnalyticsMeta,
+  trackEvent,
+  trackScreenView,
+} from './analytics';
 import { GameTable } from './components/GameTable';
 import { HomeScreen } from './components/HomeScreen';
 import { LobbyView } from './components/LobbyView';
@@ -38,6 +48,7 @@ export const App: React.FC = () => {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem('durak_table_theme', next);
     }
+    trackEvent('setting_changed', { setting: 'theme', value: next });
   };
 
   const cycleTableTheme = () => {
@@ -51,9 +62,173 @@ export const App: React.FC = () => {
       if (typeof window !== 'undefined') {
         window.localStorage.setItem('durak_four_color_deck', next ? '1' : '0');
       }
+      trackEvent('setting_changed', { setting: 'four_color', value: next ? 'on' : 'off' });
       return next;
     });
   };
+
+  const handleToggleSound = () => {
+    const next = !session.soundEnabled;
+    session.toggleSound();
+    trackEvent('setting_changed', { setting: 'sound', value: next ? 'on' : 'off' });
+  };
+
+  const handleInstallPwa = () => {
+    trackEvent('feature_used', { feature: 'pwa_install' });
+    void pwa.promptInstall();
+  };
+
+  const handleOpenRules = () => {
+    trackEvent('feature_used', { feature: 'rules' });
+    setRulesOpen(true);
+  };
+
+  const handleExportReplay =
+    session.role === 'host'
+      ? () => {
+          trackEvent('feature_used', { feature: 'export_replay' });
+          session.exportReplay();
+        }
+      : undefined;
+
+  const lastScreenRef = useRef<AnalyticsScreen | null>(null);
+  const lastGuestStatusRef = useRef<string>('idle');
+  const activeMatchRef = useRef<{
+    gameId: string;
+    timer: ForegroundTimer;
+    meta: MatchAnalyticsMeta;
+    finished: boolean;
+    latestBouts: number;
+  } | null>(null);
+
+  // Track virtual screen views so GA4 splits active time by screen
+  useEffect(() => {
+    let screen: AnalyticsScreen = 'home';
+    if (session.role === 'home') {
+      screen = homeView === 'servers' ? 'public_halls' : 'home';
+    } else if (!session.lobby) {
+      screen = 'connecting';
+    } else if (!session.clientGame) {
+      screen = 'lobby';
+    } else {
+      screen = 'game_table';
+    }
+    if (lastScreenRef.current !== screen) {
+      lastScreenRef.current = screen;
+      trackScreenView(screen);
+    }
+  }, [homeView, session.clientGame, session.lobby, session.role]);
+
+  // Track active match play time and AI win rate
+  useEffect(() => {
+    const game = session.clientGame;
+    if (!game) {
+      const cur = activeMatchRef.current;
+      if (cur) {
+        if (!cur.finished) {
+          trackEvent('match_abandoned', {
+            ...cur.meta,
+            bouts: cur.latestBouts,
+            duration_sec: Math.max(1, cur.timer.getElapsedSeconds()),
+          });
+        }
+        cur.timer.dispose();
+        activeMatchRef.current = null;
+      }
+      return;
+    }
+
+    if (!activeMatchRef.current || activeMatchRef.current.gameId !== game.id) {
+      const prev = activeMatchRef.current;
+      if (prev) {
+        if (!prev.finished) {
+          trackEvent('match_abandoned', {
+            ...prev.meta,
+            bouts: prev.latestBouts,
+            duration_sec: Math.max(1, prev.timer.getElapsedSeconds()),
+          });
+        }
+        prev.timer.dispose();
+      }
+      const meta = deriveMatchAnalyticsMeta(game, isPublicTable);
+      activeMatchRef.current = {
+        gameId: game.id,
+        timer: createForegroundTimer(),
+        meta,
+        finished: false,
+        latestBouts: game.boutNumber,
+      };
+      trackEvent('match_started', {
+        ...meta,
+        is_pwa: pwa.isInstalled ? 1 : 0,
+      });
+    }
+
+    const active = activeMatchRef.current;
+    active.latestBouts = game.boutNumber;
+
+    if (game.phase === 'finished' && !active.finished) {
+      active.finished = true;
+      const durationSec = Math.max(1, active.timer.getElapsedSeconds());
+      active.timer.dispose();
+      const outcome = deriveLocalOutcome(game);
+
+      trackEvent('match_finished', {
+        ...active.meta,
+        bouts: game.boutNumber,
+        duration_sec: durationSec,
+        outcome,
+        ...(active.meta.mode === 'solo' ? { ai_win: outcome === 'win' ? 1 : 0 } : {}),
+      });
+
+      if (active.meta.mode === 'solo' && outcome !== 'spectate') {
+        trackEvent(`ai_match_${outcome}`, {
+          ai_difficulty: active.meta.ai_difficulty,
+          players: active.meta.players,
+          deck_size: active.meta.deck_size,
+          variant: active.meta.variant,
+          duration_sec: durationSec,
+          bouts: game.boutNumber,
+        });
+      }
+    }
+  }, [isPublicTable, pwa.isInstalled, session.clientGame]);
+
+  // Flush abandoned match duration if the user closes the tab mid-game
+  useEffect(() => {
+    const flushOnLeave = () => {
+      const cur = activeMatchRef.current;
+      if (cur && !cur.finished) {
+        cur.finished = true;
+        trackEvent('match_abandoned', {
+          ...cur.meta,
+          bouts: cur.latestBouts,
+          duration_sec: Math.max(1, cur.timer.getElapsedSeconds()),
+        });
+        cur.timer.dispose();
+        activeMatchRef.current = null;
+      }
+    };
+    window.addEventListener('pagehide', flushOnLeave);
+    return () => {
+      window.removeEventListener('pagehide', flushOnLeave);
+      flushOnLeave();
+    };
+  }, []);
+
+  // Track WebRTC guest room join results
+  useEffect(() => {
+    if (session.role !== 'guest') {
+      lastGuestStatusRef.current = 'idle';
+      return;
+    }
+    const status = session.guestStatus;
+    if (status === lastGuestStatusRef.current) return;
+    lastGuestStatusRef.current = status;
+    if (status === 'connected' || status === 'error' || status === 'disconnected') {
+      trackEvent('room_join_result', { status });
+    }
+  }, [session.guestStatus, session.role]);
 
   const initialJoinCode = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -150,8 +325,8 @@ export const App: React.FC = () => {
           soundEnabled={session.soundEnabled}
           onSelectTheme={selectTableTheme}
           onToggleFourColorDeck={toggleFourColorDeck}
-          onToggleSound={session.toggleSound}
-          onInstallPwa={() => void pwa.promptInstall()}
+          onToggleSound={handleToggleSound}
+          onInstallPwa={handleInstallPwa}
           onOpenPublicServers={() => setHomeView('servers')}
           onCreateSolo={(maxPlayers) => {
             setIsPublicTable(false);
@@ -168,7 +343,7 @@ export const App: React.FC = () => {
           }}
           onJoinRoom={(code) => session.joinRoomByCode(code)}
           onJoinManualOffer={(offer) => session.joinManualOffer(offer)}
-          onOpenRules={() => setRulesOpen(true)}
+          onOpenRules={handleOpenRules}
         />
       )}
 
@@ -191,15 +366,15 @@ export const App: React.FC = () => {
           isOffline={pwa.isOffline}
           onSelectTheme={selectTableTheme}
           onToggleFourColorDeck={toggleFourColorDeck}
-          onToggleSound={session.toggleSound}
-          onInstallPwa={() => void pwa.promptInstall()}
+          onToggleSound={handleToggleSound}
+          onInstallPwa={handleInstallPwa}
           onSelectServer={publicServer.selectServer}
           onJoinCustomServer={publicServer.joinCustomServer}
           onSendChat={(text) => publicServer.sendServerChat(text)}
           onHostPublicTable={handleHostFromPublicServer}
           onJoinTable={(code) => session.joinRoomByCode(code)}
           onBackHome={() => setHomeView('home')}
-          onOpenRules={() => setRulesOpen(true)}
+          onOpenRules={handleOpenRules}
         />
       )}
 
@@ -266,8 +441,8 @@ export const App: React.FC = () => {
           onPostInviteToServerChat={handlePostInviteToServerChat}
           onToggleFourColorDeck={toggleFourColorDeck}
           onSelectTheme={selectTableTheme}
-          onToggleSound={session.toggleSound}
-          onInstallPwa={() => void pwa.promptInstall()}
+          onToggleSound={handleToggleSound}
+          onInstallPwa={handleInstallPwa}
           botSpeed={session.botSpeed}
           onChangeBotSpeed={session.changeBotSpeed}
           onUpdateSettings={session.updateSettings}
@@ -278,7 +453,7 @@ export const App: React.FC = () => {
           onSendChat={session.sendChat}
           onCreateManualInvite={session.createManualInvite}
           onApplyManualAnswer={session.applyManualAnswer}
-          onOpenRules={() => setRulesOpen(true)}
+          onOpenRules={handleOpenRules}
           onLeave={handleLeaveSession}
         />
       )}
@@ -295,7 +470,7 @@ export const App: React.FC = () => {
           botSpeed={session.botSpeed}
           botsPaused={session.botsPaused}
           chatMessages={session.chatMessages}
-          onToggleSound={session.toggleSound}
+          onToggleSound={handleToggleSound}
           onToggleFourColorDeck={toggleFourColorDeck}
           onSelectTheme={selectTableTheme}
           onCycleTheme={cycleTableTheme}
@@ -305,8 +480,8 @@ export const App: React.FC = () => {
           onSendChat={session.sendChat}
           onPlayAgain={session.startGame}
           onReturnToLobby={session.returnToLobby}
-          onExportReplay={session.role === 'host' ? session.exportReplay : undefined}
-          onOpenRules={() => setRulesOpen(true)}
+          onExportReplay={handleExportReplay}
+          onOpenRules={handleOpenRules}
           onLeave={handleLeaveSession}
         />
       )}
