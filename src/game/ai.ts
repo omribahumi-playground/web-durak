@@ -530,10 +530,16 @@ function chooseThrowInOrPass(
           ? best.rank <= 13 || deckCount <= 4 || player.hand.length <= 3
           : player.hand.length === 1 && deckCount === 0;
       } else {
-        // Extreme: dump all non-trumps up to K (and Aces in late game / when hand is small) to bloat defender!
-        shouldThrowIn = !isTrump
-          ? best.rank <= 13 || deckCount <= 6 || player.hand.length <= 4
-          : deckCount === 0 && player.hand.length === 1;
+        // Extreme: avoid feeding high cards/trumps early; dump junk early and ramp pressure late
+        if (deckCount > 6) {
+          shouldThrowIn =
+            !isTrump && (best.rank <= 10 || (best.rank <= 11 && player.hand.length >= 6));
+        } else if (deckCount > 0) {
+          shouldThrowIn =
+            !isTrump && (best.rank <= 12 || (best.rank <= 13 && player.hand.length <= 3));
+        } else {
+          shouldThrowIn = !isTrump || player.hand.length === 1;
+        }
       }
 
       if (shouldThrowIn) {
@@ -555,22 +561,34 @@ function chooseThrowInOrPass(
           : deckCount === 0 && (best.rank <= 10 || player.hand.length <= 2);
       } else {
         const nextAfterDef = getNextActivePlayerIndex(state.players, state.defenderIndex);
-        const takingGivesUsTurn = nextAfterDef === playerIndex;
+        const takingGivesUsTurn = activeCount >= 3 && nextAfterDef === playerIndex;
 
-        if (!isTrump) {
+        if (deckCount > 6) {
           shouldThrowIn =
-            best.rank <= 13 ||
-            deckCount <= 4 ||
-            defender.hand.length <= 2 ||
-            (takingGivesUsTurn && deckCount <= 6);
+            !isTrump &&
+            (best.rank <= 10 ||
+              (best.rank <= 11 && (takingGivesUsTurn || defender.hand.length <= 4)) ||
+              (best.rank <= 12 && takingGivesUsTurn && defender.hand.length <= 3));
+        } else if (deckCount > 0) {
+          if (!isTrump) {
+            shouldThrowIn =
+              best.rank <= 12 ||
+              (best.rank <= 13 && (takingGivesUsTurn || defender.hand.length <= 3)) ||
+              (deckCount <= 2 && defender.hand.length <= 2);
+          } else {
+            shouldThrowIn =
+              best.rank <= 9 && (takingGivesUsTurn || defender.hand.length <= 2);
+          }
         } else {
-          const unblockableInEndgame =
-            deckCount === 0 &&
-            activeCount === 2 &&
-            !defender.hand.some((d) => canBeat(best, d, state.trumpSuit));
-          shouldThrowIn =
-            unblockableInEndgame ||
-            (deckCount === 0 && (best.rank <= 10 || player.hand.length <= 2));
+          if (!isTrump) {
+            shouldThrowIn = true;
+          } else {
+            const unblockableInEndgame =
+              activeCount === 2 &&
+              !defender.hand.some((d) => canBeat(best, d, state.trumpSuit));
+            shouldThrowIn =
+              unblockableInEndgame || best.rank <= 10 || player.hand.length <= 2;
+          }
         }
       }
 

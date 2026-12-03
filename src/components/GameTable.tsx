@@ -26,6 +26,7 @@ import {
   IconBot,
   IconChat,
   IconClose,
+  IconDownload,
   IconEye,
   IconHand,
   IconMenu,
@@ -64,6 +65,7 @@ interface GameTableProps {
   onSendChat: (text: string) => void;
   onPlayAgain: () => void;
   onReturnToLobby: () => void;
+  onExportReplay?: () => void;
   onOpenRules: () => void;
   onLeave: () => void;
 }
@@ -165,6 +167,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   onSendChat,
   onPlayAgain,
   onReturnToLobby,
+  onExportReplay,
   onOpenRules,
   onLeave,
 }) => {
@@ -1040,6 +1043,17 @@ export const GameTable: React.FC<GameTableProps> = ({
             <IconChat size={14} />
             {chatMessages.length > 0 && <span>{chatMessages.length}</span>}
           </button>
+          {onExportReplay && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs btn-icon-row hud-desktop-only"
+              onClick={onExportReplay}
+              title="Download full game replay (JSON)"
+            >
+              <IconDownload size={14} />
+              <span>Replay</span>
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-ghost btn-xs btn-icon-row hud-desktop-only"
@@ -1118,6 +1132,19 @@ export const GameTable: React.FC<GameTableProps> = ({
                 <IconBook size={14} />
                 <span>Rules</span>
               </button>
+              {onExportReplay && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm btn-icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onExportReplay();
+                  }}
+                >
+                  <IconDownload size={14} />
+                  <span>Export Replay (JSON)</span>
+                </button>
+              )}
               {role === 'host' && (
                 <button
                   type="button"
@@ -2032,6 +2059,16 @@ export const GameTable: React.FC<GameTableProps> = ({
                     <button type="button" className="btn btn-gold" onClick={onPlayAgain}>
                       Deal Again
                     </button>
+                    {onExportReplay && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-icon-row"
+                        onClick={onExportReplay}
+                      >
+                        <IconDownload size={15} />
+                        <span>Export Replay</span>
+                      </button>
+                    )}
                     <button type="button" className="btn btn-secondary" onClick={onReturnToLobby}>
                       Back to Lobby
                     </button>

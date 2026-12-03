@@ -6,6 +6,11 @@ import {
   PlayerSeed,
   sanitizeGameStateForPlayer,
 } from '../game/engine';
+import {
+  buildGameReplay,
+  downloadGameReplay,
+  ReplayMove,
+} from '../game/replay';
 import { soundEngine } from '../game/sound';
 import {
   BotDifficulty,
@@ -130,6 +135,8 @@ export function useDurakSession() {
   const clientNetRef = useRef<ClientNetworkManager | null>(null);
   const lobbyRef = useRef<LobbyState | null>(null);
   const gameRef = useRef<GameState | null>(null);
+  const replayInitialStateRef = useRef<GameState | null>(null);
+  const replayMovesRef = useRef<ReplayMove[]>([]);
   const botTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const botSpeedRef = useRef<BotSpeed>(1);
   const botsPausedRef = useRef<boolean>(false);
@@ -201,6 +208,21 @@ export function useDurakSession() {
     }
   }, []);
 
+  const recordReplayMove = useCallback((stateBefore: GameState, action: GameAction) => {
+    const actor = stateBefore.players.find((p) => p.id === action.playerId);
+    replayMovesRef.current.push({
+      step: replayMovesRef.current.length + 1,
+      bout: stateBefore.boutNumber,
+      subPhase: stateBefore.subPhase,
+      deckCount: stateBefore.deck.length,
+      action,
+      actorName: actor?.name ?? action.playerId,
+      actorType: actor?.type ?? 'human',
+      botDifficulty: actor?.type === 'bot' ? (actor.botDifficulty ?? stateBefore.settings.botDifficulty) : undefined,
+      timestamp: Date.now(),
+    });
+  }, []);
+
   const scheduleBotIfNeeded = useCallback(() => {
     if (botTimerRef.current) {
       clearTimeout(botTimerRef.current);
@@ -209,13 +231,14 @@ export function useDurakSession() {
     const currentGame = gameRef.current;
     if (!currentGame || currentGame.phase !== 'playing' || botsPausedRef.current) return;
 
-    const nextBotAction = pickNextBotAction(currentGame);
-    if (!nextBotAction) return;
+    const plannedVersion = currentGame.version;
+    const plannedAction = pickNextBotAction(currentGame);
+    if (!plannedAction) return;
 
     const baseDelayMs =
-      nextBotAction.type === 'pass_turn'
+      plannedAction.type === 'pass_turn'
         ? 620
-        : nextBotAction.type === 'take'
+        : plannedAction.type === 'take'
           ? 700
           : 780;
     const delayMs = Math.max(120, Math.round(baseDelayMs / botSpeedRef.current));
@@ -224,15 +247,17 @@ export function useDurakSession() {
       if (botsPausedRef.current) return;
       const latest = gameRef.current;
       if (!latest || latest.phase !== 'playing') return;
-      const actionNow = pickNextBotAction(latest);
+      const actionNow =
+        latest.version === plannedVersion ? plannedAction : pickNextBotAction(latest);
       if (!actionNow) return;
       const res = applyGameAction(latest, actionNow);
       if (res.ok) {
+        recordReplayMove(latest, actionNow);
         syncGameToAll(res.state, res.soundEvent);
         scheduleBotIfNeeded();
       }
     }, delayMs);
-  }, [syncGameToAll]);
+  }, [recordReplayMove, syncGameToAll]);
 
   const changeBotSpeed = useCallback(
     (speed: BotSpeed) => {
@@ -291,10 +316,11 @@ export function useDurakSession() {
         return;
       }
 
+      recordReplayMove(currentGame, action);
       syncGameToAll(result.state, result.soundEvent);
       scheduleBotIfNeeded();
     },
-    [scheduleBotIfNeeded, showToast, syncGameToAll],
+    [recordReplayMove, scheduleBotIfNeeded, showToast, syncGameToAll],
   );
 
   const cleanupAll = useCallback(() => {
@@ -308,6 +334,8 @@ export function useDurakSession() {
     clientNetRef.current = null;
     lobbyRef.current = null;
     gameRef.current = null;
+    replayInitialStateRef.current = null;
+    replayMovesRef.current = [];
     setLobby(null);
     setClientGame(null);
     setChatMessages([]);
@@ -837,6 +865,8 @@ export function useDurakSession() {
       ...cur.settings,
       maxPlayers: filledSeats.length as 2 | 3 | 4,
     });
+    replayInitialStateRef.current = structuredClone(newGame);
+    replayMovesRef.current = [];
     syncGameToAll(newGame, 'play');
     scheduleBotIfNeeded();
   }, [role, scheduleBotIfNeeded, showToast, syncGameToAll, syncLobbyToPeers]);
@@ -848,9 +878,23 @@ export function useDurakSession() {
       clearTimeout(botTimerRef.current);
       botTimerRef.current = null;
     }
+    replayInitialStateRef.current = null;
+    replayMovesRef.current = [];
     syncGameToAll(null);
     syncLobbyToPeers({ ...cur, inGame: false });
   }, [role, syncGameToAll, syncLobbyToPeers]);
+
+  const exportReplay = useCallback(() => {
+    const initial = replayInitialStateRef.current;
+    const current = gameRef.current;
+    if (!initial || !current) {
+      showToast('No active game replay available to export.');
+      return;
+    }
+    const replay = buildGameReplay(initial, replayMovesRef.current, current);
+    downloadGameReplay(replay, lobbyRef.current?.roomCode);
+    showToast('Replay exported as JSON!');
+  }, [showToast]);
 
   const sendAction = useCallback(
     (action: GameAction) => {
@@ -917,6 +961,7 @@ export function useDurakSession() {
     fillOpenSeatsWithBots,
     startGame,
     returnToLobby,
+    exportReplay,
     sendAction,
     sendChat,
     leaveSession: cleanupAll,

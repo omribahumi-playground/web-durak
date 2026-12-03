@@ -3,10 +3,12 @@ import { pickNextBotAction } from './ai';
 import {
   applyGameAction,
   canBeat,
+  createDeck,
   createInitialGameState,
   PlayerSeed,
   sanitizeGameStateForPlayer,
 } from './engine';
+import { buildGameReplay, ReplayMove, verifyReplay } from './replay';
 import { Card, DEFAULT_SETTINGS, GameState, Suit } from './types';
 
 function makeCard(suit: Suit, rank: Card['rank']): Card {
@@ -389,5 +391,256 @@ describe('Durak Engine', () => {
       expect(steps).toBeLessThan(900);
       expect(state.isDraw || state.durakId !== null).toBe(true);
     }
+  });
+
+  it('Master AI refuses early-game face-card fishing and preserves high cards/trumps', () => {
+    const base = createInitialGameState(
+      [
+        { id: 'm', name: 'Master', type: 'bot', botDifficulty: 'master' },
+        { id: 'h', name: 'Human', type: 'human' },
+      ],
+      { ...DEFAULT_SETTINGS, maxPlayers: 2, deckSize: 36 },
+      deterministicRng(77),
+    );
+    const fillerDeck = createDeck(36).slice(0, 20);
+
+    // 1. Defender blocks 6♠ with Q♠ in battle -> Master must pass, NOT throw Q♥ trump or Q♦!
+    const fishingBattle: GameState = {
+      ...base,
+      subPhase: 'battle',
+      trumpSuit: 'hearts',
+      attackerIndex: 0,
+      defenderIndex: 1,
+      defenderStartHandCount: 6,
+      deck: fillerDeck,
+      discardedCards: [],
+      knownOpponentCards: { m: [], h: [] },
+      table: [{ attack: makeCard('spades', 6), defense: makeCard('spades', 12) }],
+      players: [
+        {
+          ...base.players[0],
+          hand: [
+            makeCard('hearts', 12),
+            makeCard('diamonds', 12),
+            makeCard('clubs', 7),
+            makeCard('spades', 8),
+            makeCard('diamonds', 9),
+            makeCard('clubs', 10),
+          ],
+        },
+        {
+          ...base.players[1],
+          hand: [
+            makeCard('clubs', 8),
+            makeCard('diamonds', 7),
+            makeCard('spades', 10),
+            makeCard('clubs', 11),
+            makeCard('diamonds', 13),
+          ],
+        },
+      ],
+    };
+    const battleAct = pickNextBotAction(fishingBattle);
+    expect(battleAct).toEqual({ type: 'pass_turn', playerId: 'm' });
+
+    // 2. Defender is taking with K♠ on table -> Master must pass, NOT feed K♥ or K♦!
+    const takingFeed: GameState = {
+      ...fishingBattle,
+      subPhase: 'taking',
+      table: [{ attack: makeCard('spades', 6), defense: makeCard('spades', 13) }],
+      players: [
+        {
+          ...base.players[0],
+          hand: [
+            makeCard('hearts', 13),
+            makeCard('diamonds', 13),
+            makeCard('clubs', 8),
+            makeCard('spades', 9),
+            makeCard('diamonds', 10),
+            makeCard('clubs', 7),
+          ],
+        },
+        fishingBattle.players[1],
+      ],
+    };
+    const takingAct = pickNextBotAction(takingFeed);
+    expect(takingAct).toEqual({ type: 'pass_turn', playerId: 'm' });
+
+    // 3. Defending 7♠ early -> Master uses 8♠, NOT A♠ or A♥ trump
+    const earlyDefense: GameState = {
+      ...base,
+      subPhase: 'battle',
+      trumpSuit: 'hearts',
+      attackerIndex: 1,
+      defenderIndex: 0,
+      defenderStartHandCount: 6,
+      deck: fillerDeck,
+      discardedCards: [],
+      knownOpponentCards: { m: [], h: [] },
+      table: [{ attack: makeCard('spades', 7), defense: null }],
+      players: [
+        {
+          ...base.players[0],
+          hand: [
+            makeCard('spades', 8),
+            makeCard('spades', 14),
+            makeCard('hearts', 14),
+            makeCard('clubs', 9),
+            makeCard('diamonds', 10),
+            makeCard('clubs', 11),
+          ],
+        },
+        fishingBattle.players[1],
+      ],
+    };
+    const defAct = pickNextBotAction(earlyDefense);
+    expect(defAct).toEqual({
+      type: 'defend',
+      playerId: 'm',
+      cardId: 'spades-8',
+      targetIndex: 0,
+    });
+
+    // 4. Opening attack early -> Master leads 7♠, NOT K♣/A♦/trumps
+    const earlyOpen: GameState = {
+      ...earlyDefense,
+      subPhase: 'initial_attack',
+      attackerIndex: 0,
+      defenderIndex: 1,
+      table: [],
+      players: [
+        {
+          ...base.players[0],
+          hand: [
+            makeCard('spades', 7),
+            makeCard('clubs', 13),
+            makeCard('diamonds', 14),
+            makeCard('hearts', 6),
+            makeCard('hearts', 14),
+            makeCard('diamonds', 12),
+          ],
+        },
+        fishingBattle.players[1],
+      ],
+    };
+    const openAct = pickNextBotAction(earlyOpen);
+    expect(openAct).toEqual({ type: 'attack', playerId: 'm', cardId: 'spades-7' });
+  });
+
+  it('Master AI pressures upstream attacker in 3-player games and solves forced 1v1 endgames', () => {
+    // 3-player upstream pressure: P2 defends (P2 attacks P0/Master next!)
+    const base3 = createInitialGameState(
+      [
+        { id: 'm', name: 'Master', type: 'bot', botDifficulty: 'master' },
+        { id: 'p1', name: 'P1', type: 'human' },
+        { id: 'p2', name: 'P2', type: 'human' },
+      ],
+      { ...DEFAULT_SETTINGS, maxPlayers: 3, deckSize: 36 },
+      deterministicRng(88),
+    );
+    const upstreamState: GameState = {
+      ...base3,
+      subPhase: 'battle',
+      trumpSuit: 'hearts',
+      attackerIndex: 1,
+      defenderIndex: 2,
+      defenderStartHandCount: 6,
+      passedPlayerIds: ['p1'],
+      deck: createDeck(36).slice(0, 16),
+      discardedCards: [],
+      knownOpponentCards: { m: [], p1: [], p2: [] },
+      table: [{ attack: makeCard('spades', 7), defense: makeCard('spades', 10) }],
+      players: [
+        {
+          ...base3.players[0],
+          hand: [
+            makeCard('clubs', 7),
+            makeCard('diamonds', 10),
+            makeCard('clubs', 14),
+            makeCard('hearts', 13),
+            makeCard('spades', 9),
+            makeCard('diamonds', 8),
+          ],
+        },
+        base3.players[1],
+        base3.players[2],
+      ],
+    };
+    const upstreamAct = pickNextBotAction(upstreamState);
+    expect(upstreamAct?.type).toBe('attack');
+
+    // Exact 1v1 endgame: Master holds [9♠, 10♣], Opp holds [8♣, 7♥] (trump ♥).
+    // Leading 9♠ is a forced win; leading 10♣ loses if Opp beats with 7♥ and leads 8♣.
+    const base2 = createInitialGameState(
+      [
+        { id: 'm', name: 'Master', type: 'bot', botDifficulty: 'master' },
+        { id: 'opp', name: 'Opp', type: 'human' },
+      ],
+      { ...DEFAULT_SETTINGS, maxPlayers: 2, deckSize: 36 },
+      deterministicRng(99),
+    );
+    const liveIds = new Set(['spades-9', 'clubs-10', 'clubs-8', 'hearts-7']);
+    const discarded = createDeck(36).filter((c) => !liveIds.has(c.id));
+    const endgameState: GameState = {
+      ...base2,
+      subPhase: 'initial_attack',
+      trumpSuit: 'hearts',
+      attackerIndex: 0,
+      defenderIndex: 1,
+      defenderStartHandCount: 2,
+      deck: [],
+      discardCount: discarded.length,
+      discardedCards: discarded,
+      knownOpponentCards: { m: [], opp: [] },
+      table: [],
+      players: [
+        { ...base2.players[0], hand: [makeCard('spades', 9), makeCard('clubs', 10)] },
+        { ...base2.players[1], hand: [makeCard('clubs', 8), makeCard('hearts', 7)] },
+      ],
+    };
+    const endgameAct = pickNextBotAction(endgameState);
+    expect(endgameAct).toEqual({ type: 'attack', playerId: 'm', cardId: 'spades-9' });
+  });
+
+  it('builds and verifies lossless game replays round-trip', () => {
+    const initial = createInitialGameState(
+      [
+        { id: 'b1', name: 'Normal Bot', type: 'bot', botDifficulty: 'normal' },
+        { id: 'b2', name: 'Hard Bot', type: 'bot', botDifficulty: 'hard' },
+      ],
+      { ...DEFAULT_SETTINGS, maxPlayers: 2, deckSize: 24 },
+      deterministicRng(321),
+    );
+    let sim = initial;
+    const moves: ReplayMove[] = [];
+    let guard = 0;
+    while (sim.phase === 'playing' && guard < 300) {
+      const action = pickNextBotAction(sim);
+      expect(action).not.toBeNull();
+      const actor = sim.players.find((p) => p.id === action!.playerId)!;
+      moves.push({
+        step: moves.length + 1,
+        bout: sim.boutNumber,
+        subPhase: sim.subPhase,
+        deckCount: sim.deck.length,
+        action: action!,
+        actorName: actor.name,
+        actorType: actor.type,
+        botDifficulty: actor.botDifficulty,
+        timestamp: guard,
+      });
+      const res = applyGameAction(sim, action!);
+      expect(res.ok).toBe(true);
+      sim = res.state;
+      guard++;
+    }
+    expect(sim.phase).toBe('finished');
+
+    const replay = buildGameReplay(initial, moves, sim);
+    const verified = verifyReplay(replay);
+    expect(verified.ok).toBe(true);
+    expect(verified.finalState.phase).toBe('finished');
+    expect(verified.finalState.durakId).toBe(sim.durakId);
+    expect(verified.finalState.version).toBe(sim.version);
   });
 });

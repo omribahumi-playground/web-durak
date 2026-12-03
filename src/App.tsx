@@ -277,6 +277,7 @@ export const App: React.FC = () => {
           onSendChat={session.sendChat}
           onPlayAgain={session.startGame}
           onReturnToLobby={session.returnToLobby}
+          onExportReplay={session.role === 'host' ? session.exportReplay : undefined}
           onOpenRules={() => setRulesOpen(true)}
           onLeave={handleLeaveSession}
         />
