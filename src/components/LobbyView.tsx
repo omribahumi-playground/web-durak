@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import type { TableTheme } from '../App';
 import {
   BOT_DIFFICULTIES,
   BOT_DIFFICULTY_LABELS,
@@ -7,19 +8,23 @@ import {
   GameSettings,
   LobbyState,
 } from '../game/types';
-import type { TableTheme } from '../App';
 import type { BotSpeed } from '../hooks/useDurakSession';
 import { PublicServerInfo } from '../net/publicServer';
 import { SignalingStatus } from '../net/webrtc';
 import {
   IconBook,
   IconBot,
+  IconChevronDown,
+  IconClose,
+  IconCopy,
   IconMegaphone,
-  IconPalette,
+  IconMore,
   IconQr,
+  IconShare,
   IconUser,
 } from './Icons';
 import { QrCodeDisplay, QrScannerModal } from './QrCodeTools';
+import { PopoverPanel, SettingsPopover, hidePopoverById } from './UiPopovers';
 
 interface LobbyViewProps {
   role: 'host' | 'guest';
@@ -32,6 +37,10 @@ interface LobbyViewProps {
   chatMessages: ChatMessage[];
   fourColorDeck: boolean;
   tableTheme: TableTheme;
+  soundEnabled: boolean;
+  canInstallPwa: boolean;
+  isPwaInstalled: boolean;
+  isOffline: boolean;
   isPublicTable: boolean;
   publicTableTitle: string;
   activeServer: PublicServerInfo;
@@ -41,7 +50,9 @@ interface LobbyViewProps {
   onSelectPublicServer: (serverId: string) => void;
   onPostInviteToServerChat: () => void;
   onToggleFourColorDeck: () => void;
-  onCycleTheme: () => void;
+  onSelectTheme: (theme: TableTheme) => void;
+  onToggleSound: () => void;
+  onInstallPwa: () => void;
   botSpeed: BotSpeed;
   onChangeBotSpeed: (speed: BotSpeed) => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
@@ -81,6 +92,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   chatMessages,
   fourColorDeck,
   tableTheme,
+  soundEnabled,
+  canInstallPwa,
+  isPwaInstalled,
+  isOffline,
   isPublicTable,
   publicTableTitle,
   activeServer,
@@ -90,7 +105,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onSelectPublicServer,
   onPostInviteToServerChat,
   onToggleFourColorDeck,
-  onCycleTheme,
+  onSelectTheme,
+  onToggleSound,
+  onInstallPwa,
   botSpeed,
   onChangeBotSpeed,
   onUpdateSettings,
@@ -106,12 +123,18 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 }) => {
   const [copied, setCopied] = useState<'code' | 'link' | 'offer' | 'invite' | null>(null);
   const [chatInput, setChatInput] = useState('');
-  const [showManual, setShowManual] = useState(false);
+  const [rightTab, setRightTab] = useState<'rules' | 'chat'>('rules');
+  const [mobileTab, setMobileTab] = useState<'seats' | 'rules' | 'chat'>('seats');
+  const [offlineQrModalOpen, setOfflineQrModalOpen] = useState(false);
   const [scanAnswerOpen, setScanAnswerOpen] = useState(false);
   const [manualPending, setManualPending] = useState<{ peerId: string; offerCode: string } | null>(null);
   const [manualAnswerInput, setManualAnswerInput] = useState('');
   const [manualMsg, setManualMsg] = useState('');
   const [manualBusy, setManualBusy] = useState(false);
+
+  const rawId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const sharePopoverId = `lobby-share-${rawId}`;
+  const seatMenuPopoverId = `lobby-seat-menu-${rawId}`;
 
   const isHost = role === 'host';
   const filledCount = lobby.seats.filter((s) => s.kind !== 'open').length;
@@ -119,6 +142,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const isAiOnlyLobby =
     filledCount >= 2 &&
     lobby.seats.every((s) => s.kind === 'bot' || s.kind === 'open');
+  const showDirectHotspotBtn = isHost && (isOffline || signalingStatus === 'offline');
 
   const copyText = (text: string, which: 'code' | 'link' | 'offer') => {
     void navigator.clipboard?.writeText(text);
@@ -169,280 +193,431 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     setChatInput('');
   };
 
-  return (
-    <div className="lobby-shell">
-      <header className="lobby-header">
-        <div>
-          <span className="eyebrow">Multiplayer Table</span>
-          <h1>Durak Lobby</h1>
+  const statusTone = isHost
+    ? signalingStatus === 'connected'
+      ? 'connected'
+      : signalingStatus === 'connecting'
+        ? 'connecting'
+        : 'offline'
+    : guestStatus === 'connected'
+      ? 'connected'
+      : 'connecting';
+
+  const statusLabel = isHost
+    ? signalingStatus === 'connected'
+      ? 'Room Live'
+      : signalingStatus === 'connecting'
+        ? 'Opening...'
+        : 'Offline'
+    : guestStatus === 'connected'
+      ? 'Connected'
+      : guestStatus;
+
+  const renderRulesContent = () => (
+    <div className="lobby-rules-content">
+      <div className="lobby-rules-2col">
+        <div className="setting-group">
+          <label>Lobby Size</label>
+          <div className="segmented-control">
+            {([2, 3, 4] as const).map((n) => (
+              <button
+                key={n}
+                type="button"
+                disabled={!isHost}
+                className={`seg-btn ${lobby.settings.maxPlayers === n ? 'active' : ''}`}
+                onClick={() => onUpdateSettings({ maxPlayers: n })}
+              >
+                {n}P
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="lobby-header-actions">
-          <div className={`status-pill status-${isHost ? signalingStatus : guestStatus}`}>
-            <span className="status-dot" />
-            {isHost
-              ? signalingStatus === 'connected'
-                ? 'Room Live'
-                : signalingStatus === 'connecting'
-                  ? 'Opening Room...'
-                  : 'Offline Mode (Bots & QR Pairing)'
-              : guestStatus === 'connected'
-                ? 'Connected'
-                : `Status: ${guestStatus}`}
+        <div className="setting-group">
+          <label>Deck Size</label>
+          <div className="segmented-control">
+            {([24, 36, 52] as const).map((size) => (
+              <button
+                key={size}
+                type="button"
+                disabled={!isHost}
+                className={`seg-btn ${lobby.settings.deckSize === size ? 'active' : ''}`}
+                onClick={() => onUpdateSettings({ deckSize: size })}
+              >
+                {size}
+              </button>
+            ))}
           </div>
+        </div>
+      </div>
+
+      <div className="setting-group">
+        <label>Game Mode</label>
+        <div className="segmented-control">
           <button
             type="button"
-            className="btn btn-ghost btn-sm btn-icon-row"
-            onClick={onCycleTheme}
-            title="Switch parlor felt & card-back theme"
+            disabled={!isHost}
+            className={`seg-btn ${lobby.settings.variant === 'classic' ? 'active' : ''}`}
+            onClick={() => onUpdateSettings({ variant: 'classic' })}
           >
-            <span className={`theme-swatch swatch-${tableTheme}`} aria-hidden="true" />
-            <span>
-              {tableTheme === 'emerald'
-                ? 'Emerald'
-                : tableTheme === 'navy'
-                  ? 'Monte Carlo'
-                  : 'Obsidian'}
-            </span>
+            Classic (Throw-in)
           </button>
           <button
             type="button"
-            className={`btn btn-sm btn-icon-row ${fourColorDeck ? 'btn-gold' : 'btn-ghost'}`}
-            onClick={onToggleFourColorDeck}
-            title="Use distinct colors for all four suits (Spades Black, Hearts Red, Diamonds Blue, Clubs Green)"
+            disabled={!isHost}
+            className={`seg-btn ${lobby.settings.variant === 'passing' ? 'active' : ''}`}
+            onClick={() => onUpdateSettings({ variant: 'passing' })}
           >
-            <IconPalette size={14} />
-            <span>{fourColorDeck ? '4-Color: ON' : '4-Color Deck'}</span>
+            Passing Mode
           </button>
-          <button type="button" className="btn btn-ghost btn-icon-row" onClick={onOpenRules}>
-            <IconBook size={15} />
-            <span>Rules</span>
+        </div>
+        <p className="muted-tiny">
+          {lobby.settings.variant === 'passing'
+            ? 'Defender can pass an undefended attack to the next player with a matching rank.'
+            : 'Classic throw-in rules: attackers may add cards matching any rank on the table.'}
+        </p>
+      </div>
+
+      <div className="setting-group">
+        <label>Computer AI Strength</label>
+        <div className="segmented-control">
+          {BOT_DIFFICULTIES.map((lvl) => (
+            <button
+              key={lvl}
+              type="button"
+              disabled={!isHost}
+              className={`seg-btn ${lobby.settings.botDifficulty === lvl ? 'active' : ''}`}
+              onClick={() => onUpdateSettings({ botDifficulty: lvl })}
+            >
+              {BOT_DIFFICULTY_LABELS[lvl]}
+            </button>
+          ))}
+        </div>
+        <p className="muted-tiny">
+          {DIFFICULTY_DESCRIPTIONS[lobby.settings.botDifficulty]}
+        </p>
+      </div>
+
+      <details className="advanced-rules-details">
+        <summary>
+          <span>Advanced Rules &amp; AI Speed</span>
+          <IconChevronDown size={14} className="advanced-chevron" />
+        </summary>
+        <div className="advanced-rules-body">
+          <div className="setting-group">
+            <label>Computer AI Speed</label>
+            <div className="segmented-control">
+              {BOT_SPEED_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  disabled={!isHost}
+                  className={`seg-btn ${botSpeed === opt.value ? 'active' : ''}`}
+                  onClick={() => onChangeBotSpeed(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="muted-tiny">
+              {BOT_SPEED_OPTIONS.find((o) => o.value === botSpeed)?.desc}
+            </p>
+          </div>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              disabled={!isHost}
+              checked={lobby.settings.firstBoutLimitFive}
+              onChange={(e) => onUpdateSettings({ firstBoutLimitFive: e.target.checked })}
+            />
+            <span>First bout capped at 5 attacks (until first discard)</span>
+          </label>
+
+          {lobby.settings.maxPlayers === 4 && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                disabled={!isHost}
+                checked={lobby.settings.neighborsOnlyThrowIn}
+                onChange={(e) => onUpdateSettings({ neighborsOnlyThrowIn: e.target.checked })}
+              />
+              <span>Only defender&apos;s neighbors can throw in</span>
+            </label>
+          )}
+        </div>
+      </details>
+    </div>
+  );
+
+  const renderChatContent = () => (
+    <div className="lobby-chat-content">
+      <div className="chat-feed">
+        {chatMessages.length === 0 ? (
+          <p className="muted-tiny">Say hello to everyone at the table.</p>
+        ) : (
+          chatMessages.map((m) => (
+            <div key={m.id} className={`chat-line ${m.isSystem ? 'chat-system' : ''}`}>
+              {!m.isSystem && <strong>{m.senderName}: </strong>}
+              <span>{m.text}</span>
+            </div>
+          ))
+        )}
+      </div>
+      <form className="chat-form" onSubmit={handleChatSubmit}>
+        <input
+          type="text"
+          value={chatInput}
+          onChange={(e) => setChatInput(e.target.value)}
+          placeholder="Say hello..."
+          maxLength={220}
+        />
+        <button type="submit" className="btn btn-secondary btn-sm">
+          Send
+        </button>
+      </form>
+    </div>
+  );
+
+  return (
+    <div className="lobby-shell">
+      {/* Unified Single-Row Topbar */}
+      <header className="lobby-topbar">
+        <div className="lobby-title-cluster">
+          <button type="button" className="btn btn-danger-ghost btn-sm" onClick={onLeave}>
+            ← Leave
           </button>
-          <button type="button" className="btn btn-danger-ghost" onClick={onLeave}>
-            Leave
+          <div>
+            <span className="eyebrow">Multiplayer Table</span>
+            <h1>Durak Lobby</h1>
+          </div>
+        </div>
+
+        <div className="lobby-topbar-controls">
+          {/* Room Code + Share / Hotspot QR */}
+          <div className={`room-code-pill status-${statusTone}`} title={connectionNote || statusLabel}>
+            <span className="status-dot" />
+            <button
+              type="button"
+              className="room-code-copy-btn"
+              onClick={() => copyText(lobby.roomCode, 'code')}
+              title="Click to copy room code"
+            >
+              <span className="room-code-label">
+                {showDirectHotspotBtn ? 'Offline' : 'Code'}
+              </span>
+              <strong className="room-code-inline">{lobby.roomCode}</strong>
+              {copied === 'code' ? (
+                <span className="copied-pill">Copied!</span>
+              ) : (
+                <IconCopy size={12} />
+              )}
+            </button>
+
+            {showDirectHotspotBtn && (
+              <button
+                type="button"
+                className="btn btn-gold btn-xs btn-icon-row"
+                onClick={() => setOfflineQrModalOpen(true)}
+              >
+                <IconQr size={13} />
+                <span>Hotspot QR</span>
+              </button>
+            )}
+
+            <div className="popover-anchor-wrap">
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs btn-icon-row"
+                popoverTarget={sharePopoverId}
+              >
+                <IconShare size={12} />
+                <span>Share</span>
+              </button>
+              <PopoverPanel id={sharePopoverId} label="Share or invite friends" className="share-popover">
+                <div className="popover-head">
+                  <strong>Invite Friends</strong>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-xs btn-icon-only"
+                    onClick={() => hidePopoverById(sharePopoverId)}
+                    aria-label="Close invite menu"
+                  >
+                    <IconClose size={13} />
+                  </button>
+                </div>
+                <div className="popover-toggle-list">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm btn-full btn-icon-row"
+                    onClick={() => {
+                      copyText(lobby.roomCode, 'code');
+                      hidePopoverById(sharePopoverId);
+                    }}
+                  >
+                    <IconCopy size={14} />
+                    <span>{copied === 'code' ? 'Copied Code!' : `Copy Code (${lobby.roomCode})`}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm btn-full btn-icon-row"
+                    onClick={() => {
+                      copyText(shareUrl, 'link');
+                      hidePopoverById(sharePopoverId);
+                    }}
+                  >
+                    <IconShare size={14} />
+                    <span>{copied === 'link' ? 'Copied Link!' : 'Copy Invite Link'}</span>
+                  </button>
+                  {isHost && (
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm btn-full btn-icon-row"
+                      onClick={() => {
+                        hidePopoverById(sharePopoverId);
+                        setOfflineQrModalOpen(true);
+                      }}
+                    >
+                      <IconQr size={14} />
+                      <span>Local Hotspot / Wi-Fi QR Pair</span>
+                    </button>
+                  )}
+                </div>
+              </PopoverPanel>
+            </div>
+          </div>
+
+          {/* Inline Private | Public Pill */}
+          {isHost && (
+            <div className="segmented-control compact-seg" role="group" aria-label="Room visibility">
+              <button
+                type="button"
+                className={`seg-btn ${!isPublicTable ? 'active' : ''}`}
+                onClick={() => onTogglePublicTable(false)}
+              >
+                Private
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${isPublicTable ? 'active' : ''}`}
+                onClick={() => onTogglePublicTable(true)}
+              >
+                Public
+              </button>
+            </div>
+          )}
+
+          <SettingsPopover
+            tableTheme={tableTheme}
+            fourColorDeck={fourColorDeck}
+            soundEnabled={soundEnabled}
+            onSelectTheme={onSelectTheme}
+            onToggleFourColorDeck={onToggleFourColorDeck}
+            onToggleSound={onToggleSound}
+            canInstallPwa={canInstallPwa}
+            isPwaInstalled={isPwaInstalled}
+            onInstallPwa={onInstallPwa}
+            onOpenOfflineQr={isHost ? () => setOfflineQrModalOpen(true) : undefined}
+          />
+
+          <button type="button" className="btn btn-ghost btn-sm btn-icon-row" onClick={onOpenRules}>
+            <IconBook size={14} />
+            <span className="hud-desktop-only">Rules</span>
           </button>
         </div>
       </header>
 
-      <div className="lobby-grid">
-        {/* Left Column: Invite & Seats */}
-        <div className="lobby-main">
-          {/* Room Code Banner */}
-          <section className="panel room-code-panel">
-            <div className="room-code-block">
-              <span className="muted-label">ROOM CODE</span>
-              <div className="room-code-value">{lobby.roomCode}</div>
-              {connectionNote && <p className="muted-small">{connectionNote}</p>}
-            </div>
+      {/* Conditional Public Listing Bar (only when Public is toggled ON) */}
+      {isHost && isPublicTable && (
+        <section className="panel public-listing-strip">
+          <div className="public-listing-strip-fields">
+            <select
+              id="public-server-select"
+              aria-label="Public Hall"
+              className="bot-level-select"
+              value={activeServer.id}
+              onChange={(e) => onSelectPublicServer(e.target.value)}
+            >
+              {allServers.map((srv) => (
+                <option key={srv.id} value={srv.id}>
+                  {srv.icon} {srv.name}
+                </option>
+              ))}
+            </select>
 
-            <div className="room-code-buttons">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => copyText(lobby.roomCode, 'code')}
-              >
-                {copied === 'code' ? 'Copied Code!' : 'Copy Code'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => copyText(shareUrl, 'link')}
-              >
-                {copied === 'link' ? 'Copied Link!' : 'Copy Invite Link'}
-              </button>
-              {isHost && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-icon-row"
-                  onClick={() => setShowManual((v) => !v)}
-                >
-                  <IconQr size={15} />
-                  <span>{showManual ? 'Hide Offline QR' : 'Offline QR Pairing'}</span>
-                </button>
-              )}
-            </div>
-          </section>
-
-          {isHost && showManual && (
-            <section className="panel manual-panel">
-              <h3>Offline Wi-Fi QR Pairing</h3>
-              <p className="muted-small">
-                Play with friends on the same Wi-Fi or hotspot without internet by scanning each other&apos;s QR codes.
-              </p>
-              {!manualPending ? (
-                <button
-                  type="button"
-                  className="btn btn-gold btn-sm"
-                  disabled={manualBusy}
-                  onClick={() => void handleGenerateOffer()}
-                >
-                  {manualBusy ? 'Preparing QR Code...' : '1. Show Invite QR Code'}
-                </button>
-              ) : (
-                <div className="manual-steps">
-                  <QrCodeDisplay
-                    value={manualPending.offerCode}
-                    label="1. Have your friend scan this Invite QR:"
-                  />
-                  <div>
-                    <div className="manual-row-head">
-                      <label>Invite Code (text option)</label>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => copyText(manualPending.offerCode, 'offer')}
-                      >
-                        {copied === 'offer' ? 'Copied!' : 'Copy Code'}
-                      </button>
-                    </div>
-                    <textarea readOnly rows={2} value={manualPending.offerCode} />
-                  </div>
-                  <div className="manual-answer-block">
-                    <div className="manual-row-head">
-                      <label>2. Scan or paste your friend&apos;s reply:</label>
-                      <button
-                        type="button"
-                        className="btn btn-gold btn-xs btn-icon-row"
-                        disabled={manualBusy}
-                        onClick={() => setScanAnswerOpen(true)}
-                      >
-                        <IconQr size={13} />
-                        <span>Scan Reply QR</span>
-                      </button>
-                    </div>
-                    <textarea
-                      rows={2}
-                      value={manualAnswerInput}
-                      onChange={(e) => setManualAnswerInput(e.target.value)}
-                      placeholder="Or paste your friend's reply code here..."
-                    />
-                  </div>
-                  <div className="manual-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={!manualAnswerInput.trim() || manualBusy}
-                      onClick={() => void handleApplyAnswer()}
-                    >
-                      Connect Friend
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => {
-                        setManualPending(null);
-                        setManualAnswerInput('');
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-              {manualMsg && <p className="muted-small">{manualMsg}</p>}
-            </section>
-          )}
-
-          {scanAnswerOpen && manualPending && (
-            <QrScannerModal
-              title="Scan Friend's Reply QR"
-              hint="Point your camera at your friend's reply QR code to connect."
-              onClose={() => setScanAnswerOpen(false)}
-              onScan={(decoded) => {
-                setScanAnswerOpen(false);
-                setManualAnswerInput(decoded);
-                void handleApplyAnswer(decoded);
-              }}
+            <input
+              id="public-table-title"
+              type="text"
+              maxLength={40}
+              aria-label="Public table title"
+              value={publicTableTitle}
+              onChange={(e) => onPublicTableTitleChange(e.target.value)}
+              placeholder="e.g. Friendly 4-Player Table"
             />
-          )}
+          </div>
 
-          {isHost && (
-            <section className="panel public-listing-panel">
-              <div className="section-head">
-                <div>
-                  <h2>Public Listing</h2>
-                  <p className="muted-small">
-                    Keep your room private (code only) or list it in a Public Hall so other players can find and join it.
-                  </p>
-                </div>
-                <div className="segmented-control compact-seg">
-                  <button
-                    type="button"
-                    className={`seg-btn ${!isPublicTable ? 'active' : ''}`}
-                    onClick={() => onTogglePublicTable(false)}
-                  >
-                    Private
-                  </button>
-                  <button
-                    type="button"
-                    className={`seg-btn ${isPublicTable ? 'active' : ''}`}
-                    onClick={() => onTogglePublicTable(true)}
-                  >
-                    Public
-                  </button>
-                </div>
-              </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm btn-icon-row"
+            onClick={() => {
+              onPostInviteToServerChat();
+              setCopied('invite');
+              setTimeout(() => setCopied(null), 2200);
+            }}
+          >
+            <IconMegaphone size={14} />
+            <span>
+              {copied === 'invite'
+                ? `Posted to ${activeServer.name}!`
+                : `Post Invite to ${activeServer.name}`}
+            </span>
+          </button>
+        </section>
+      )}
 
-              {isPublicTable && (
-                <div className="public-listing-fields">
-                  <div className="listing-field">
-                    <label htmlFor="public-server-select">Public Hall</label>
-                    <select
-                      id="public-server-select"
-                      className="bot-level-select full-select"
-                      value={activeServer.id}
-                      onChange={(e) => onSelectPublicServer(e.target.value)}
-                    >
-                      {allServers.map((srv) => (
-                        <option key={srv.id} value={srv.id}>
-                          {srv.icon} {srv.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+      {/* Mobile Segmented Tabs */}
+      <div className="segmented-control lobby-mobile-tabs" role="tablist" aria-label="Lobby sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'seats'}
+          className={`seg-btn ${mobileTab === 'seats' ? 'active' : ''}`}
+          onClick={() => setMobileTab('seats')}
+        >
+          Seats ({filledCount}/{lobby.seats.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'rules'}
+          className={`seg-btn ${mobileTab === 'rules' ? 'active' : ''}`}
+          onClick={() => setMobileTab('rules')}
+        >
+          Rules
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'chat'}
+          className={`seg-btn ${mobileTab === 'chat' ? 'active' : ''}`}
+          onClick={() => setMobileTab('chat')}
+        >
+          Chat{chatMessages.length > 0 ? ` (${chatMessages.length})` : ''}
+        </button>
+      </div>
 
-                  <div className="listing-field">
-                    <label htmlFor="public-table-title">Table Title</label>
-                    <input
-                      id="public-table-title"
-                      type="text"
-                      maxLength={40}
-                      value={publicTableTitle}
-                      onChange={(e) => onPublicTableTitleChange(e.target.value)}
-                      placeholder="e.g. Friendly 4-Player Table"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm btn-icon-row"
-                    onClick={() => {
-                      onPostInviteToServerChat();
-                      setCopied('invite');
-                      setTimeout(() => setCopied(null), 2200);
-                    }}
-                  >
-                    <IconMegaphone size={14} />
-                    <span>
-                      {copied === 'invite'
-                        ? `Posted to ${activeServer.name} Chat!`
-                        : `Post Invite to ${activeServer.name} Chat`}
-                    </span>
-                  </button>
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* Seats */}
-          <section className="panel">
+      {/* Main 2-Column Lobby Grid */}
+      <div className="lobby-grid">
+        {/* Left Column: Seats + Deal & Start CTA */}
+        <div className={`lobby-main ${mobileTab !== 'seats' ? 'mobile-tab-hidden' : ''}`}>
+          <section className="panel seats-panel">
             <div className="section-head">
               <div>
                 <h2>
                   Table Seats ({filledCount}/{lobby.seats.length})
                 </h2>
                 <p className="muted-small">
-                  Supports 2–4 players with any mix of friends and computer players.
+                  Mix friends and computer players in any seat.
                 </p>
               </div>
               {isHost && openCount > 0 && (
@@ -463,11 +638,11 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   <div key={seat.seatIndex} className={`seat-row seat-${seat.kind}`}>
                     <div className="seat-avatar">
                       {seat.kind === 'bot' ? (
-                        <IconBot size={18} />
+                        <IconBot size={17} />
                       ) : seat.kind === 'open' ? (
                         '+'
                       ) : (
-                        <IconUser size={18} />
+                        <IconUser size={17} />
                       )}
                     </div>
                     <div className="seat-info">
@@ -485,7 +660,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                       <div className="seat-sub">
                         Seat {seat.seatIndex + 1} ·{' '}
                         {seat.kind === 'open'
-                          ? 'Waiting for friend to join, or add a computer player'
+                          ? 'Open for friend or AI bot'
                           : seat.kind === 'bot'
                             ? 'Computer player'
                             : seat.kind === 'host'
@@ -495,16 +670,41 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     </div>
 
                     {isHost && (
-                      <div className="seat-controls">
+                      <div
+                        className={`seat-controls ${
+                          seat.seatIndex === 0 && seat.kind === 'host'
+                            ? 'seat-controls-compact'
+                            : ''
+                        }`}
+                      >
                         {seat.seatIndex === 0 && seat.kind === 'host' && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => onToggleSeatBot(0)}
-                            title="Replace your seat with a bot so you can spectate an AI battle"
-                          >
-                            Spectate (Use Bot)
-                          </button>
+                          <div className="popover-anchor-wrap">
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-xs btn-icon-only"
+                              popoverTarget={seatMenuPopoverId}
+                              title="Host seat options"
+                              aria-label="Host seat options"
+                            >
+                              <IconMore size={15} />
+                            </button>
+                            <PopoverPanel
+                              id={seatMenuPopoverId}
+                              label="Host seat options"
+                              className="seat-overflow-popover"
+                            >
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm btn-full"
+                                onClick={() => {
+                                  hidePopoverById(seatMenuPopoverId);
+                                  onToggleSeatBot(0);
+                                }}
+                              >
+                                Spectate (Use Bot)
+                              </button>
+                            </PopoverPanel>
+                          </div>
                         )}
                         {seat.seatIndex === 0 && seat.kind === 'bot' && (
                           <>
@@ -585,8 +785,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             </div>
           </section>
 
-          {/* Start bar */}
-          <div className="lobby-start-bar">
+          {/* Desktop Start Bar (mobile uses sticky footer below) */}
+          <div className="lobby-start-bar lobby-desktop-start">
             {isHost ? (
               <button
                 type="button"
@@ -608,171 +808,168 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Settings & Chat */}
-        <div className="lobby-side">
-          <section className="panel settings-panel">
-            <h2>Match Rules</h2>
-
-            <div className="setting-group">
-              <label>Lobby Size</label>
-              <div className="segmented-control">
-                {([2, 3, 4] as const).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    disabled={!isHost}
-                    className={`seg-btn ${lobby.settings.maxPlayers === n ? 'active' : ''}`}
-                    onClick={() => onUpdateSettings({ maxPlayers: n })}
-                  >
-                    {n} Players
-                  </button>
-                ))}
-              </div>
+        {/* Right Column: Desktop Tabbed Rules | Chat (Mobile splits into Rules / Chat tabs) */}
+        <div className={`lobby-side ${mobileTab === 'seats' ? 'mobile-tab-hidden' : ''}`}>
+          {/* Desktop unified panel */}
+          <section className="panel lobby-right-panel lobby-desktop-right">
+            <div className="segmented-control" role="tablist" aria-label="Lobby configuration">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === 'rules'}
+                className={`seg-btn ${rightTab === 'rules' ? 'active' : ''}`}
+                onClick={() => setRightTab('rules')}
+              >
+                Match Rules
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === 'chat'}
+                className={`seg-btn ${rightTab === 'chat' ? 'active' : ''}`}
+                onClick={() => setRightTab('chat')}
+              >
+                Table Chat{chatMessages.length > 0 ? ` (${chatMessages.length})` : ''}
+              </button>
             </div>
 
-            <div className="setting-group">
-              <label>Deck Size</label>
-              <div className="segmented-control">
-                {([24, 36, 52] as const).map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    disabled={!isHost}
-                    className={`seg-btn ${lobby.settings.deckSize === size ? 'active' : ''}`}
-                    onClick={() => onUpdateSettings({ deckSize: size })}
-                  >
-                    {size} Cards
-                  </button>
-                ))}
-              </div>
-              <p className="muted-tiny">
-                {lobby.settings.deckSize === 24
-                  ? 'Fast deck (9–A). With 4 players, all 24 cards are dealt at the start and the last card dealt sets trump.'
-                  : lobby.settings.deckSize === 52
-                    ? 'Full deck (2–A) for longer matches.'
-                    : 'Standard Durak deck (6–A).'}
-              </p>
-            </div>
-
-            <div className="setting-group">
-              <label>Game Mode</label>
-              <div className="segmented-control">
-                <button
-                  type="button"
-                  disabled={!isHost}
-                  className={`seg-btn ${lobby.settings.variant === 'classic' ? 'active' : ''}`}
-                  onClick={() => onUpdateSettings({ variant: 'classic' })}
-                >
-                  Classic (Throw-in)
-                </button>
-                <button
-                  type="button"
-                  disabled={!isHost}
-                  className={`seg-btn ${lobby.settings.variant === 'passing' ? 'active' : ''}`}
-                  onClick={() => onUpdateSettings({ variant: 'passing' })}
-                >
-                  Passing Mode
-                </button>
-              </div>
-              <p className="muted-tiny">
-                {lobby.settings.variant === 'passing'
-                  ? 'Defender can pass an undefended attack to the next player by playing a card of the same rank.'
-                  : 'Classic throw-in rules: attackers may add cards matching any rank on the table.'}
-              </p>
-            </div>
-
-            <div className="setting-group">
-              <label>Computer AI Strength</label>
-              <div className="segmented-control">
-                {BOT_DIFFICULTIES.map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    disabled={!isHost}
-                    className={`seg-btn ${lobby.settings.botDifficulty === lvl ? 'active' : ''}`}
-                    onClick={() => onUpdateSettings({ botDifficulty: lvl })}
-                  >
-                    {BOT_DIFFICULTY_LABELS[lvl]}
-                  </button>
-                ))}
-              </div>
-              <p className="muted-tiny">
-                {DIFFICULTY_DESCRIPTIONS[lobby.settings.botDifficulty]}
-              </p>
-            </div>
-
-            <div className="setting-group">
-              <label>Computer AI Speed</label>
-              <div className="segmented-control">
-                {BOT_SPEED_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={!isHost}
-                    className={`seg-btn ${botSpeed === opt.value ? 'active' : ''}`}
-                    onClick={() => onChangeBotSpeed(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              <p className="muted-tiny">
-                {BOT_SPEED_OPTIONS.find((o) => o.value === botSpeed)?.desc}
-              </p>
-            </div>
-
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
-                disabled={!isHost}
-                checked={lobby.settings.firstBoutLimitFive}
-                onChange={(e) => onUpdateSettings({ firstBoutLimitFive: e.target.checked })}
-              />
-              <span>First bout capped at 5 attacks (until first discard)</span>
-            </label>
-
-            {lobby.settings.maxPlayers === 4 && (
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  disabled={!isHost}
-                  checked={lobby.settings.neighborsOnlyThrowIn}
-                  onChange={(e) => onUpdateSettings({ neighborsOnlyThrowIn: e.target.checked })}
-                />
-                <span>Only defender&apos;s neighbors can throw in</span>
-              </label>
-            )}
+            {rightTab === 'rules' ? renderRulesContent() : renderChatContent()}
           </section>
 
-          <section className="panel lobby-chat">
-            <h2>Table Chat</h2>
-            <div className="chat-feed">
-              {chatMessages.length === 0 ? (
-                <p className="muted-tiny">Say hello to everyone at the table.</p>
-              ) : (
-                chatMessages.map((m) => (
-                  <div key={m.id} className={`chat-line ${m.isSystem ? 'chat-system' : ''}`}>
-                    {!m.isSystem && <strong>{m.senderName}: </strong>}
-                    <span>{m.text}</span>
-                  </div>
-                ))
-              )}
-            </div>
-            <form className="chat-form" onSubmit={handleChatSubmit}>
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Say hello..."
-                maxLength={220}
-              />
-              <button type="submit" className="btn btn-secondary btn-sm">
-                Send
-              </button>
-            </form>
+          {/* Mobile Rules / Chat panel */}
+          <section className="panel lobby-right-panel lobby-mobile-right">
+            {mobileTab === 'rules' ? renderRulesContent() : renderChatContent()}
           </section>
         </div>
       </div>
+
+      {/* Sticky Mobile Start Footer (always pinned within thumb reach) */}
+      <div className="lobby-mobile-sticky-start">
+        {isHost ? (
+          <button
+            type="button"
+            className="btn btn-gold btn-lg btn-full"
+            disabled={filledCount < 2}
+            onClick={onStartGame}
+          >
+            {filledCount < 2
+              ? 'Add a Bot or Wait for a Friend'
+              : isAiOnlyLobby
+                ? `Watch ${filledCount}-Bot AI Battle`
+                : `Deal Cards & Start ${filledCount}-Player Match`}
+          </button>
+        ) : (
+          <div className="waiting-banner">
+            Waiting for the host to start the match...
+          </div>
+        )}
+      </div>
+
+      {/* Offline Hotspot / Wi-Fi QR Pairing Modal */}
+      {isHost && offlineQrModalOpen && (
+        <div className="modal-backdrop" onClick={() => setOfflineQrModalOpen(false)}>
+          <div className="modal-card offline-qr-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
+              <h2>Offline Hotspot / Wi-Fi QR Pair</h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs btn-icon-only"
+                aria-label="Close offline pairing"
+                onClick={() => setOfflineQrModalOpen(false)}
+              >
+                <IconClose size={15} />
+              </button>
+            </div>
+            <p className="muted-small">
+              Play with friends on the same Wi-Fi or airplane hotspot without internet by scanning each other&apos;s QR codes.
+            </p>
+            {!manualPending ? (
+              <button
+                type="button"
+                className="btn btn-gold btn-full"
+                disabled={manualBusy}
+                onClick={() => void handleGenerateOffer()}
+              >
+                {manualBusy ? 'Preparing QR Code...' : '1. Show Invite QR Code'}
+              </button>
+            ) : (
+              <div className="manual-steps">
+                <QrCodeDisplay
+                  value={manualPending.offerCode}
+                  label="1. Have your friend scan this Invite QR:"
+                />
+                <div>
+                  <div className="manual-row-head">
+                    <label>Invite Code (text option)</label>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs"
+                      onClick={() => copyText(manualPending.offerCode, 'offer')}
+                    >
+                      {copied === 'offer' ? 'Copied!' : 'Copy Code'}
+                    </button>
+                  </div>
+                  <textarea readOnly rows={2} value={manualPending.offerCode} />
+                </div>
+                <div className="manual-answer-block">
+                  <div className="manual-row-head">
+                    <label>2. Scan or paste your friend&apos;s reply:</label>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-xs btn-icon-row"
+                      disabled={manualBusy}
+                      onClick={() => setScanAnswerOpen(true)}
+                    >
+                      <IconQr size={13} />
+                      <span>Scan Reply QR</span>
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={manualAnswerInput}
+                    onChange={(e) => setManualAnswerInput(e.target.value)}
+                    placeholder="Or paste your friend's reply code here..."
+                  />
+                </div>
+                <div className="manual-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={!manualAnswerInput.trim() || manualBusy}
+                    onClick={() => void handleApplyAnswer()}
+                  >
+                    Connect Friend
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setManualPending(null);
+                      setManualAnswerInput('');
+                    }}
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
+            )}
+            {manualMsg && <p className="muted-small">{manualMsg}</p>}
+          </div>
+        </div>
+      )}
+
+      {scanAnswerOpen && manualPending && (
+        <QrScannerModal
+          title="Scan Friend's Reply QR"
+          hint="Point your camera at your friend's reply QR code to connect."
+          onClose={() => setScanAnswerOpen(false)}
+          onScan={(decoded) => {
+            setScanAnswerOpen(false);
+            setManualAnswerInput(decoded);
+            void handleApplyAnswer(decoded);
+          }}
+        />
+      )}
     </div>
   );
 };

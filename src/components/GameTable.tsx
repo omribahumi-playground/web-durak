@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   allAttacksDefended,
   canBeat,
@@ -26,6 +26,7 @@ import {
   IconBot,
   IconChat,
   IconClose,
+  IconCopy,
   IconDownload,
   IconEye,
   IconHand,
@@ -44,6 +45,7 @@ import {
 import type { TableTheme } from '../App';
 import { BotSpeed } from '../hooks/useDurakSession';
 import { PlayingCard, SUIT_NAMES, SuitIcon } from './PlayingCard';
+import { PopoverPanel, hidePopoverById } from './UiPopovers';
 
 interface GameTableProps {
   role: 'host' | 'guest';
@@ -58,6 +60,7 @@ interface GameTableProps {
   chatMessages: ChatMessage[];
   onToggleSound: () => void;
   onToggleFourColorDeck: () => void;
+  onSelectTheme: (theme: TableTheme) => void;
   onCycleTheme: () => void;
   onChangeBotSpeed: (speed: BotSpeed) => void;
   onToggleBotsPaused: () => void;
@@ -160,7 +163,8 @@ export const GameTable: React.FC<GameTableProps> = ({
   chatMessages,
   onToggleSound,
   onToggleFourColorDeck,
-  onCycleTheme,
+  onSelectTheme,
+  onCycleTheme: _onCycleTheme,
   onChangeBotSpeed,
   onToggleBotsPaused,
   onAction,
@@ -174,11 +178,15 @@ export const GameTable: React.FC<GameTableProps> = ({
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<'suit' | 'rank'>('rank');
   const [chatOpen, setChatOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
+  const [copiedRoom, setCopiedRoom] = useState(false);
   const [showAllHands, setShowAllHands] = useState(true);
   const [chatInput, setChatInput] = useState('');
   const [hoveredHandIdx, setHoveredHandIdx] = useState<number | null>(null);
   const [dragSession, setDragSession] = useState<DragSession | null>(null);
+
+  const rawMatchMenuId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const matchMenuId = `match-menu-${rawMatchMenuId}`;
 
   // Motion & Choreography state (boolean pulse flags — never remount containers with key!)
   const [exitingBout, setExitingBout] = useState<ExitingBoutSnapshot | null>(null);
@@ -956,13 +964,13 @@ export const GameTable: React.FC<GameTableProps> = ({
       : game.subPhase === 'battle' && undefendedIndices.length > 0
         ? 'mood-def'
         : 'mood-atk';
-  const themeLabel =
-    tableTheme === 'emerald'
-      ? 'Emerald'
-      : tableTheme === 'navy'
-        ? 'Monte Carlo'
-        : 'Obsidian';
   const isMyActiveTurn = !isSpectator && activeTurnIndices.has(bottomIndex);
+
+  const handleCopyRoomCode = () => {
+    void navigator.clipboard?.writeText(roomCode);
+    setCopiedRoom(true);
+    setTimeout(() => setCopiedRoom(false), 1800);
+  };
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -986,189 +994,89 @@ export const GameTable: React.FC<GameTableProps> = ({
         <span className="dust-mote mote-6" />
       </div>
 
-      {/* Top HUD */}
+      {/* Top HUD — Clean 5-Item Single-Row Bar */}
       <header className="table-hud">
         <div className="hud-left">
           <span className="hud-brand">DURAK</span>
-          <span className="hud-chip hud-desktop-only">Room {roomCode}</span>
-          <span className="hud-chip hud-desktop-only">{game.settings.deckSize}-Card</span>
-          <span className="hud-chip hud-desktop-only">
-            {game.settings.variant === 'passing' ? 'Passing' : 'Classic'}
-          </span>
           <span className="hud-chip hud-bout-chip">#{game.boutNumber}</span>
           <span className={`hud-chip hud-trump hud-suit-${game.trumpSuit}`}>
-            <span className="hud-desktop-only">Trump:</span>
             <SuitIcon suit={game.trumpSuit} className="hud-suit-svg" />
             <strong>{SUIT_NAMES[game.trumpSuit]}</strong>
+          </span>
+          <span className="hud-chip hud-desktop-only">
+            {game.settings.deckSize}-Card · {game.settings.variant === 'passing' ? 'Passing' : 'Classic'}
           </span>
         </div>
 
         <div className="hud-right">
-          {role === 'guest' && rttMs !== null && (
-            <span className="hud-chip hud-rtc hud-desktop-only">Online</span>
-          )}
-          {role === 'host' && hasBots && !isSpectator && (
-            <div className="hud-speed-wrap hud-desktop-only" title="Computer AI speed">
-              <span className="hud-speed-label">AI</span>
-              <div className="speed-pills" role="group" aria-label="AI speed">
-                {BOT_SPEEDS.map((spd) => (
-                  <button
-                    key={spd}
-                    type="button"
-                    className={`speed-pill ${botSpeed === spd ? 'active' : ''}`}
-                    onClick={() => onChangeBotSpeed(spd)}
-                  >
-                    {spd}×
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           <button
             type="button"
-            className="btn btn-ghost btn-xs btn-icon-row hud-desktop-only"
-            onClick={onCycleTheme}
-            title="Switch parlor felt & card-back theme"
-          >
-            <span className={`theme-swatch swatch-${tableTheme}`} aria-hidden="true" />
-            <span>{themeLabel}</span>
-          </button>
-          <button
-            type="button"
-            className={`btn btn-xs btn-icon-row hud-desktop-only ${fourColorDeck ? 'btn-gold' : 'btn-ghost'}`}
-            onClick={onToggleFourColorDeck}
-            title="Use distinct colors for all four suits (Black Spades, Red Hearts, Blue Diamonds, Green Clubs)"
-          >
-            <IconPalette size={14} />
-            <span>{fourColorDeck ? '4-Color: ON' : '4-Color'}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-xs btn-icon-row hud-desktop-only"
+            className="btn btn-ghost btn-xs btn-icon-only"
             onClick={onToggleSound}
             title={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
           >
-            {soundEnabled ? <IconSoundOn size={14} /> : <IconSoundOff size={14} />}
-            <span>{soundEnabled ? 'Sound' : 'Muted'}</span>
+            {soundEnabled ? <IconSoundOn size={15} /> : <IconSoundOff size={15} />}
           </button>
+
           <button
             type="button"
-            className="btn btn-ghost btn-xs btn-icon-row"
+            className={`btn btn-xs btn-icon-row ${chatOpen ? 'btn-gold' : 'btn-ghost'}`}
             onClick={() => {
-              setMenuOpen(false);
+              hidePopoverById(matchMenuId);
               setChatOpen((v) => !v);
             }}
-            title="Table chat"
+            title="Table chat & play log"
+            aria-label="Table chat and play log"
           >
             <IconChat size={14} />
             {chatMessages.length > 0 && <span>{chatMessages.length}</span>}
           </button>
-          {onExportReplay && (
+
+          <div className="popover-anchor-wrap">
             <button
               type="button"
-              className="btn btn-ghost btn-xs btn-icon-row hud-desktop-only"
-              onClick={onExportReplay}
-              title="Download full game replay (JSON)"
+              className="btn btn-secondary btn-xs btn-icon-only"
+              popoverTarget={matchMenuId}
+              aria-label="Match menu"
+              title="Match menu"
+              onClick={() => setChatOpen(false)}
             >
-              <IconDownload size={14} />
-              <span>Replay</span>
+              <IconMenu size={15} />
             </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-xs btn-icon-row hud-desktop-only"
-            onClick={onOpenRules}
-          >
-            <IconBook size={14} />
-            <span>Rules</span>
-          </button>
-          {role === 'host' && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs hud-desktop-only"
-              onClick={onReturnToLobby}
-            >
-              Lobby
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-danger-ghost btn-xs hud-desktop-only"
-            onClick={onLeave}
-          >
-            Leave
-          </button>
 
-          {/* Compact Mobile Menu Toggle */}
-          <button
-            type="button"
-            className="btn btn-secondary btn-xs btn-icon-only hud-mobile-only"
-            aria-label="Match menu"
-            aria-expanded={menuOpen}
-            onClick={() => {
-              setChatOpen(false);
-              setMenuOpen((v) => !v);
-            }}
-          >
-            {menuOpen ? <IconClose size={15} /> : <IconMenu size={15} />}
-          </button>
-        </div>
-
-        {menuOpen && (
-          <div className="mobile-hud-menu hud-mobile-only">
-            <div className="mobile-menu-meta">
-              <span>Room <strong>{roomCode}</strong></span>
-              <span>· {game.settings.deckSize}-Card {game.settings.variant === 'passing' ? 'Passing' : 'Classic'}</span>
-            </div>
-            <div className="mobile-menu-grid">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm btn-icon-row"
-                onClick={onCycleTheme}
-              >
-                <span className={`theme-swatch swatch-${tableTheme}`} aria-hidden="true" />
-                <span>Theme: {themeLabel}</span>
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm btn-icon-row ${fourColorDeck ? 'btn-gold' : 'btn-secondary'}`}
-                onClick={onToggleFourColorDeck}
-              >
-                <IconPalette size={14} />
-                <span>{fourColorDeck ? '4-Color: ON' : '4-Color Suits'}</span>
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm btn-icon-row" onClick={onToggleSound}>
-                {soundEnabled ? <IconSoundOn size={14} /> : <IconSoundOff size={14} />}
-                <span>{soundEnabled ? 'Sound: ON' : 'Muted'}</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm btn-icon-row"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenRules();
-                }}
-              >
-                <IconBook size={14} />
-                <span>Rules</span>
-              </button>
-              {onExportReplay && (
+            <PopoverPanel id={matchMenuId} label="Match options and settings" className="match-menu-popover">
+              <div className="popover-head">
+                <div className="match-menu-meta">
+                  <button
+                    type="button"
+                    className="match-room-copy"
+                    onClick={handleCopyRoomCode}
+                    title="Copy room code"
+                  >
+                    <span>Room <strong>{roomCode}</strong></span>
+                    <IconCopy size={12} />
+                    {copiedRoom && <span className="copied-pill">Copied!</span>}
+                  </button>
+                  <span className="muted-tiny">
+                    {game.settings.deckSize}-Card {game.settings.variant === 'passing' ? 'Passing' : 'Classic'}
+                    {role === 'guest' && rttMs !== null ? ' · Online' : ''}
+                  </span>
+                </div>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm btn-icon-row"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onExportReplay();
-                  }}
+                  className="btn btn-ghost btn-xs btn-icon-only"
+                  onClick={() => hidePopoverById(matchMenuId)}
+                  aria-label="Close match menu"
                 >
-                  <IconDownload size={14} />
-                  <span>Export Replay (JSON)</span>
+                  <IconClose size={13} />
                 </button>
-              )}
+              </div>
+
               {role === 'host' && hasBots && !isSpectator && (
-                <div className="mobile-speed-row">
-                  <span className="mobile-speed-label">AI Speed</span>
-                  <div className="speed-pills" role="group" aria-label="AI speed">
+                <div className="popover-section">
+                  <div className="popover-label">Computer AI Speed</div>
+                  <div className="speed-pills full-width-pills" role="group" aria-label="AI speed">
                     {BOT_SPEEDS.map((spd) => (
                       <button
                         key={spd}
@@ -1182,31 +1090,87 @@ export const GameTable: React.FC<GameTableProps> = ({
                   </div>
                 </div>
               )}
-              {role === 'host' && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onReturnToLobby();
-                  }}
-                >
-                  Back to Lobby
-                </button>
-              )}
+
+              <div className="popover-section">
+                <div className="popover-label">Parlor Felt Theme</div>
+                <div className="segmented-control compact-theme-seg">
+                  {(['emerald', 'navy', 'obsidian'] as const).map((th) => (
+                    <button
+                      key={th}
+                      type="button"
+                      className={`seg-btn ${tableTheme === th ? 'active' : ''}`}
+                      onClick={() => onSelectTheme(th)}
+                    >
+                      <span className={`theme-swatch swatch-${th}`} aria-hidden="true" />
+                      <span>{th === 'emerald' ? 'Emerald' : th === 'navy' ? 'Monte Carlo' : 'Obsidian'}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <button
                 type="button"
-                className="btn btn-danger-ghost btn-sm"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onLeave();
-                }}
+                className={`btn btn-sm btn-full popover-row-btn ${fourColorDeck ? 'btn-gold' : 'btn-secondary'}`}
+                onClick={onToggleFourColorDeck}
               >
-                Leave Match
+                <span className="btn-icon-row">
+                  <IconPalette size={14} />
+                  <span>4-Color Suits</span>
+                </span>
+                <span className="popover-pill-val">{fourColorDeck ? 'ON' : 'OFF'}</span>
               </button>
-            </div>
+
+              <div className="match-menu-grid">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm btn-icon-row"
+                  onClick={() => {
+                    hidePopoverById(matchMenuId);
+                    onOpenRules();
+                  }}
+                >
+                  <IconBook size={14} />
+                  <span>Rules</span>
+                </button>
+                {onExportReplay && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm btn-icon-row"
+                    onClick={() => {
+                      hidePopoverById(matchMenuId);
+                      onExportReplay();
+                    }}
+                  >
+                    <IconDownload size={14} />
+                    <span>Replay</span>
+                  </button>
+                )}
+                {role === 'host' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      hidePopoverById(matchMenuId);
+                      onReturnToLobby();
+                    }}
+                  >
+                    Back to Lobby
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-danger-ghost btn-sm"
+                  onClick={() => {
+                    hidePopoverById(matchMenuId);
+                    onLeave();
+                  }}
+                >
+                  Leave Match
+                </button>
+              </div>
+            </PopoverPanel>
           </div>
-        )}
+        </div>
       </header>
 
       {/* Main Felt Arena */}
@@ -1360,17 +1324,20 @@ export const GameTable: React.FC<GameTableProps> = ({
                 </div>
               ) : (
                 <div className="opponent-fan" aria-label={`${player.cardCount} cards`}>
-                  {Array.from({ length: fanCount }).map((_, idx) => (
-                    <PlayingCard
-                      key={idx}
-                      faceDown
-                      size="xs"
-                      className="fan-mini-card"
-                      style={{
-                        transform: `translateX(${(idx - (fanCount - 1) / 2) * 14}px) rotate(${(idx - (fanCount - 1) / 2) * 4}deg)`,
-                      }}
-                    />
-                  ))}
+                  {Array.from({ length: fanCount }).map((_, idx) => {
+                    const step = Math.min(11, 76 / Math.max(1, fanCount - 1));
+                    return (
+                      <PlayingCard
+                        key={idx}
+                        faceDown
+                        size="xs"
+                        className="fan-mini-card"
+                        style={{
+                          transform: `translateX(${(idx - (fanCount - 1) / 2) * step}px) rotate(${(idx - (fanCount - 1) / 2) * 3}deg)`,
+                        }}
+                      />
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1430,7 +1397,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           </div>
         </aside>
 
-        {/* Right Side (Desktop Symmetry): Visual Discard Pile + Recent Moves */}
+        {/* Right Side (Desktop Symmetry): Clean Discard Pile */}
         <aside className="side-right-zone">
           <div className="zone-caption">Discard ({game.discardCount})</div>
           <div
@@ -1453,17 +1420,6 @@ export const GameTable: React.FC<GameTableProps> = ({
                 <span>None</span>
               </div>
             )}
-          </div>
-
-          <div className="mini-log-panel">
-            <div className="mini-log-title">Recent Plays</div>
-            <div className="mini-log-list">
-              {game.actionLog.slice(-3).map((entry) => (
-                <div key={entry.id} className="mini-log-entry" title={entry.text}>
-                  {entry.text}
-                </div>
-              ))}
-            </div>
           </div>
         </aside>
 
@@ -1942,52 +1898,92 @@ export const GameTable: React.FC<GameTableProps> = ({
         );
       })()}
 
-      {/* Collapsible Chat Drawer */}
+      {/* Collapsible Chat & Play Log Drawer */}
       {chatOpen && (
         <aside className="chat-drawer">
           <div className="drawer-head">
-            <h3>Table Chat</h3>
+            <div className="segmented-control drawer-tabs" role="tablist" aria-label="Drawer tabs">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'chat'}
+                className={`seg-btn ${drawerTab === 'chat' ? 'active' : ''}`}
+                onClick={() => setDrawerTab('chat')}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'log'}
+                className={`seg-btn ${drawerTab === 'log' ? 'active' : ''}`}
+                onClick={() => setDrawerTab('log')}
+              >
+                Play Log
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-ghost btn-xs btn-icon-only"
-              aria-label="Close chat"
+              aria-label="Close drawer"
               onClick={() => setChatOpen(false)}
             >
               <IconClose size={14} />
             </button>
           </div>
-          <div className="chat-feed">
-            {chatMessages.map((m) => (
-              <div key={m.id} className={`chat-line ${m.isSystem ? 'chat-system' : ''}`}>
-                {!m.isSystem && <strong>{m.senderName}: </strong>}
-                <span>{m.text}</span>
+
+          {drawerTab === 'chat' ? (
+            <>
+              <div className="chat-feed">
+                {chatMessages.length === 0 ? (
+                  <p className="muted-tiny">No messages yet — send a quick emote below.</p>
+                ) : (
+                  chatMessages.map((m) => (
+                    <div key={m.id} className={`chat-line ${m.isSystem ? 'chat-system' : ''}`}>
+                      {!m.isSystem && <strong>{m.senderName}: </strong>}
+                      <span>{m.text}</span>
+                    </div>
+                  ))
+                )}
               </div>
-            ))}
-          </div>
-          <div className="quick-emotes">
-            {QUICK_EMOTES.map((q) => (
-              <button
-                key={q}
-                type="button"
-                className="emote-chip"
-                onClick={() => onSendChat(q)}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-          <form className="chat-form" onSubmit={handleChatSubmit}>
-            <input
-              type="text"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Message table..."
-              maxLength={220}
-            />
-            <button type="submit" className="btn btn-secondary btn-sm">
-              Send
-            </button>
-          </form>
+              <div className="quick-emotes">
+                {QUICK_EMOTES.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    className="emote-chip"
+                    onClick={() => onSendChat(q)}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+              <form className="chat-form" onSubmit={handleChatSubmit}>
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Message table..."
+                  maxLength={220}
+                />
+                <button type="submit" className="btn btn-secondary btn-sm">
+                  Send
+                </button>
+              </form>
+            </>
+          ) : (
+            <div className="chat-feed drawer-log-feed">
+              {game.actionLog.length === 0 ? (
+                <p className="muted-tiny">No plays recorded yet.</p>
+              ) : (
+                game.actionLog.map((entry) => (
+                  <div key={entry.id} className="chat-line drawer-log-line">
+                    {entry.text}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </aside>
       )}
 

@@ -33,14 +33,16 @@ export const App: React.FC = () => {
     return saved === 'navy' || saved === 'obsidian' ? saved : 'emerald';
   });
 
+  const selectTableTheme = (next: TableTheme) => {
+    setTableTheme(next);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('durak_table_theme', next);
+    }
+  };
+
   const cycleTableTheme = () => {
-    setTableTheme((prev) => {
-      const next = TABLE_THEMES[(TABLE_THEMES.indexOf(prev) + 1) % TABLE_THEMES.length];
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem('durak_table_theme', next);
-      }
-      return next;
-    });
+    const next = TABLE_THEMES[(TABLE_THEMES.indexOf(tableTheme) + 1) % TABLE_THEMES.length];
+    selectTableTheme(next);
   };
 
   const toggleFourColorDeck = () => {
@@ -141,7 +143,14 @@ export const App: React.FC = () => {
           publicTablesCount={publicServer.tables.length}
           publicServerName={publicServer.activeServer.name}
           canInstallPwa={pwa.canInstall}
+          isPwaInstalled={pwa.isInstalled}
           isOffline={pwa.isOffline}
+          tableTheme={tableTheme}
+          fourColorDeck={fourColorDeck}
+          soundEnabled={session.soundEnabled}
+          onSelectTheme={selectTableTheme}
+          onToggleFourColorDeck={toggleFourColorDeck}
+          onToggleSound={session.toggleSound}
           onInstallPwa={() => void pwa.promptInstall()}
           onOpenPublicServers={() => setHomeView('servers')}
           onCreateSolo={(maxPlayers) => {
@@ -174,6 +183,16 @@ export const App: React.FC = () => {
           onlinePlayers={publicServer.onlinePlayers}
           tables={publicServer.tables}
           chatMessages={publicServer.chatMessages}
+          tableTheme={tableTheme}
+          fourColorDeck={fourColorDeck}
+          soundEnabled={session.soundEnabled}
+          canInstallPwa={pwa.canInstall}
+          isPwaInstalled={pwa.isInstalled}
+          isOffline={pwa.isOffline}
+          onSelectTheme={selectTableTheme}
+          onToggleFourColorDeck={toggleFourColorDeck}
+          onToggleSound={session.toggleSound}
+          onInstallPwa={() => void pwa.promptInstall()}
           onSelectServer={publicServer.selectServer}
           onJoinCustomServer={publicServer.joinCustomServer}
           onSendChat={(text) => publicServer.sendServerChat(text)}
@@ -233,6 +252,10 @@ export const App: React.FC = () => {
           chatMessages={session.chatMessages}
           fourColorDeck={fourColorDeck}
           tableTheme={tableTheme}
+          soundEnabled={session.soundEnabled}
+          canInstallPwa={pwa.canInstall}
+          isPwaInstalled={pwa.isInstalled}
+          isOffline={pwa.isOffline}
           isPublicTable={isPublicTable}
           publicTableTitle={publicTableTitle}
           activeServer={publicServer.activeServer}
@@ -242,7 +265,9 @@ export const App: React.FC = () => {
           onSelectPublicServer={publicServer.selectServer}
           onPostInviteToServerChat={handlePostInviteToServerChat}
           onToggleFourColorDeck={toggleFourColorDeck}
-          onCycleTheme={cycleTableTheme}
+          onSelectTheme={selectTableTheme}
+          onToggleSound={session.toggleSound}
+          onInstallPwa={() => void pwa.promptInstall()}
           botSpeed={session.botSpeed}
           onChangeBotSpeed={session.changeBotSpeed}
           onUpdateSettings={session.updateSettings}
@@ -272,6 +297,7 @@ export const App: React.FC = () => {
           chatMessages={session.chatMessages}
           onToggleSound={session.toggleSound}
           onToggleFourColorDeck={toggleFourColorDeck}
+          onSelectTheme={selectTableTheme}
           onCycleTheme={cycleTableTheme}
           onChangeBotSpeed={session.changeBotSpeed}
           onToggleBotsPaused={session.toggleBotsPaused}
