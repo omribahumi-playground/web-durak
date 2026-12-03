@@ -4,6 +4,7 @@ import {
   IconClose,
   IconDownload,
   IconEdit,
+  IconEye,
   IconPalette,
   IconQr,
   IconSettings,
@@ -142,6 +143,7 @@ interface SettingsPopoverProps {
   isPwaInstalled?: boolean;
   onInstallPwa?: () => void;
   onOpenOfflineQr?: () => void;
+  onWatchAiBattle?: () => void;
   compact?: boolean;
 }
 
@@ -162,11 +164,13 @@ export const SettingsPopover: React.FC<SettingsPopoverProps> = ({
   isPwaInstalled = false,
   onInstallPwa,
   onOpenOfflineQr,
+  onWatchAiBattle,
   compact = true,
 }) => {
   const rawId = useId();
   const popoverId = `settings-pop-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const showOfflineSection = canInstallPwa || isPwaInstalled || Boolean(onOpenOfflineQr);
+  const showExtrasSection =
+    canInstallPwa || isPwaInstalled || Boolean(onOpenOfflineQr) || Boolean(onWatchAiBattle);
 
   return (
     <div className="popover-anchor-wrap">
@@ -237,9 +241,9 @@ export const SettingsPopover: React.FC<SettingsPopoverProps> = ({
           </button>
         </div>
 
-        {showOfflineSection && (
+        {showExtrasSection && (
           <div className="popover-section popover-divider">
-            <div className="popover-label">Offline &amp; Airplane Mode</div>
+            <div className="popover-label">Offline &amp; Extras</div>
             <div className="popover-toggle-list">
               {canInstallPwa && onInstallPwa && (
                 <button
@@ -268,6 +272,19 @@ export const SettingsPopover: React.FC<SettingsPopoverProps> = ({
                 >
                   <IconQr size={14} />
                   <span>Local Hotspot / Wi-Fi QR Pair</span>
+                </button>
+              )}
+              {onWatchAiBattle && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm btn-full btn-icon-row"
+                  onClick={() => {
+                    hidePopoverById(popoverId);
+                    onWatchAiBattle();
+                  }}
+                >
+                  <IconEye size={14} />
+                  <span>Watch AI Battle (Bots Only)</span>
                 </button>
               )}
             </div>

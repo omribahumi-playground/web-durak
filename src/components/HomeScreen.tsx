@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { TableTheme } from '../App';
 import { Card } from '../game/types';
-import { IconBook, IconClose, IconEye, IconGlobe, IconPlane, IconQr } from './Icons';
+import { IconBook, IconClose, IconGlobe, IconPlane, IconQr } from './Icons';
 import { PlayingCard, SuitIcon } from './PlayingCard';
 import { QrScannerModal } from './QrCodeTools';
 import { PlayerNamePill, SettingsPopover } from './UiPopovers';
@@ -139,6 +139,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             isPwaInstalled={isPwaInstalled}
             onInstallPwa={onInstallPwa}
             onOpenOfflineQr={() => setOfflineQrOpen(true)}
+            onWatchAiBattle={() => onCreateAiBattle(4)}
           />
         </div>
       </header>
@@ -238,15 +239,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onClick={() => onCreateSolo(soloSize)}
             >
               Start {soloSize}-Player Match
-            </button>
-
-            <button
-              type="button"
-              className="home-quiet-link btn-icon-row"
-              onClick={() => onCreateAiBattle(4)}
-            >
-              <IconEye size={13} />
-              <span>Watch AI Battle (Bots Only)</span>
             </button>
           </div>
         </section>
