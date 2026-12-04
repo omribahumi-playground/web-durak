@@ -2950,7 +2950,7 @@ textarea:focus {
   height: 11px;
 }
 
-/* Compact iconic center suit for small cards & mobile arena cards */
+/* Compact iconic center suit for small cards (.card-sm) */
 .card-compact-center {
   display: none;
   position: absolute;
@@ -4344,18 +4344,25 @@ textarea:focus {
     gap: 0;
   }
 
-  .card-md .card-corner-br,
-  .card-md .card-pips {
+  .card-md .card-corner-br {
     display: none;
   }
 
-  .card-md .card-compact-center {
-    display: grid;
+  .card-md .card-pips {
+    top: 16%;
+    bottom: 10%;
+    left: 25%;
+    right: 19%;
   }
 
-  .card-md .card-compact-suit-svg {
-    width: 24px;
-    height: 24px;
+  .card-md .card-pip-svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  .card-md .card-pips-dense .card-pip-svg {
+    width: 8.5px;
+    height: 8.5px;
   }
 
   .card-md .card-rank {
@@ -4545,16 +4552,6 @@ textarea:focus {
     border-radius: 7px;
   }
 
-  @media (max-width: 360px) {
-    .card-lg {
-      width: 52px;
-      height: 78px;
-    }
-    .hand-tray {
-      height: 96px;
-    }
-  }
-
   .card-lg .card-corner {
     top: 3px;
     left: 3px;
@@ -4563,18 +4560,25 @@ textarea:focus {
     gap: 1px;
   }
 
-  .card-lg .card-corner-br,
-  .card-lg .card-pips {
+  .card-lg .card-corner-br {
     display: none;
   }
 
-  .card-lg .card-compact-center {
-    display: grid;
+  .card-lg .card-pips {
+    top: 16%;
+    bottom: 10%;
+    left: 26%;
+    right: 19%;
   }
 
-  .card-lg .card-compact-suit-svg {
-    width: 22px;
-    height: 22px;
+  .card-lg .card-pip-svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  .card-lg .card-pips-dense .card-pip-svg {
+    width: 8.5px;
+    height: 8.5px;
   }
 
   .card-lg .card-rank {
@@ -4611,6 +4615,34 @@ textarea:focus {
 
   .card-lg .court-letter {
     font-size: 0.62rem;
+  }
+
+  @media (max-width: 360px) {
+    .card-lg {
+      width: 52px;
+      height: 78px;
+    }
+    .hand-tray {
+      height: 96px;
+    }
+    .card-lg .card-corner {
+      min-width: 15px;
+    }
+    .card-lg .card-rank {
+      font-size: 0.84rem;
+    }
+    .card-lg .card-corner-suit-svg {
+      width: 10px;
+      height: 10px;
+    }
+    .card-lg .card-pip-svg {
+      width: 9px;
+      height: 9px;
+    }
+    .card-lg .card-pips-dense .card-pip-svg {
+      width: 7.5px;
+      height: 7.5px;
+    }
   }
 
   .card-playable {
